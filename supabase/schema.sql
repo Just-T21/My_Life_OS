@@ -1,0 +1,82 @@
+-- MY LIFE OS - Supabase PostgreSQL Schema (Free Tier Compatible)
+-- Run this SQL inside your Supabase project's SQL Editor to enable Cloud Sync between PC & Mobile.
+
+create table if not exists public.habits (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  payload jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create table if not exists public.habit_logs (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  habit_id text not null,
+  log_date text not null,
+  payload jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create index if not exists idx_habit_logs_user_date on public.habit_logs (user_id, log_date);
+create index if not exists idx_habit_logs_user_habit on public.habit_logs (user_id, habit_id);
+
+create table if not exists public.habit_library (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  payload jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  payload jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.achievements (
+  id text not null,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  payload jsonb not null,
+  unlocked_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+-- Enable Row Level Security (RLS) so each user accesses only their own data
+alter table public.habits enable row level security;
+alter table public.habit_logs enable row level security;
+alter table public.habit_library enable row level security;
+alter table public.user_settings enable row level security;
+alter table public.achievements enable row level security;
+
+drop policy if exists "Users manage own habits" on public.habits;
+create policy "Users manage own habits" on public.habits
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own habit logs" on public.habit_logs;
+create policy "Users manage own habit logs" on public.habit_logs
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own habit library" on public.habit_library;
+create policy "Users manage own habit library" on public.habit_library
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own settings" on public.user_settings;
+create policy "Users manage own settings" on public.user_settings
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own achievements" on public.achievements;
+create policy "Users manage own achievements" on public.achievements
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Ensure authenticated users have table privileges (required alongside RLS)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on
+  public.habits,
+  public.habit_logs,
+  public.habit_library,
+  public.user_settings,
+  public.achievements
+to authenticated;

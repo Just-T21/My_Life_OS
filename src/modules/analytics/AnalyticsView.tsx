@@ -1,0 +1,177 @@
+import React, { useMemo, useState } from 'react';
+import { Flame, Info, Trophy } from 'lucide-react';
+import {
+  buildLogIndex,
+  computeHabitAnalytics,
+  computeOverallAnalytics,
+} from '../../core/domain/analytics';
+import { addDays, getTodayKey } from '../../core/domain/date';
+import { useApp } from '../../core/state/AppContext';
+import { HabitIcon } from '../../shared/components/IconResolver';
+import { MonthlyTrendChart, WeeklyBarChart } from './AnalyticsCharts';
+
+export const AnalyticsView: React.FC = () => {
+  const { habits, logs } = useApp();
+  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
+  const today = getTodayKey();
+
+  const logIndex = useMemo(() => buildLogIndex(logs), [logs]);
+  const overall = useMemo(
+    () => computeOverallAnalytics(habits, logs, today),
+    [habits, logs, today]
+  );
+
+  const perHabitStats = useMemo(() => {
+    const start = addDays(today, -(rangeDays - 1));
+    return habits.map((habit) => ({
+      habit,
+      stats: computeHabitAnalytics(habit, logIndex, start, today, today),
+    }));
+  }, [habits, logIndex, rangeDays, today]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+            الإحصائيات والتحليلات
+          </h1>
+          <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            متابعة موضوعية لالتزامك بالأيام المطلوبة فقط دون أي عقاب على أيام الراحة
+          </p>
+        </div>
+
+        <div
+          className="inline-flex p-1 rounded-xl border self-start"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+        >
+          {([7, 30, 90] as const).map((days) => (
+            <button
+              key={days}
+              type="button"
+              onClick={() => setRangeDays(days)}
+              className="px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: rangeDays === days ? 'var(--accent)' : 'transparent',
+                color: rangeDays === days ? 'var(--accent-fg)' : 'var(--text-secondary)',
+              }}
+            >
+              {days} يومًا
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Transparency Box: How Adherence is Calculated */}
+      <div
+        className="card-surface p-4 flex items-start gap-3"
+        style={{ backgroundColor: 'var(--accent-soft)', borderColor: 'transparent' }}
+      >
+        <Info className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+        <div className="text-xs leading-relaxed space-y-1" style={{ color: 'var(--text-primary)' }}>
+          <div className="font-bold">كيف تُحسب نسبة الالتزام بعدالة؟</div>
+          <p style={{ color: 'var(--text-secondary)' }}>
+            • تُحسب النسبة بناءً على <strong>الأيام المستحقة فقط</strong> (أيام الراحة، وقبل تاريخ بداية العادة، والأيام المتوقفة مؤقتًا لا تُحسب أبدًا كأيام فشل).
+          </p>
+          <p style={{ color: 'var(--text-secondary)' }}>
+            • أيام <strong>التخطي</strong> والأيام التي <strong>لم يتم تسجيلها</strong> لا تُعتبر فشلًا، وتُعرض نسبة التغطية بوضوح لمعرفة كم يومًا سجّلته من إجمالي المطلوب.
+          </p>
+        </div>
+      </div>
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="card-surface p-4 sm:p-5">
+          <h2 className="text-sm font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
+            الأداء الأسبوعي (آخر 7 أيام)
+          </h2>
+          <WeeklyBarChart data={overall.weeklySeries} />
+        </div>
+
+        <div className="card-surface p-4 sm:p-5">
+          <h2 className="text-sm font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
+            مسار الالتزام الشهري (آخر 30 يومًا)
+          </h2>
+          <MonthlyTrendChart data={overall.monthlySeries} />
+        </div>
+      </div>
+
+      {/* Per-Habit Detailed Breakdown */}
+      <div className="space-y-3">
+        <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+          تفاصيل كل عادة (آخر {rangeDays} يومًا)
+        </h2>
+
+        {perHabitStats.length === 0 ? (
+          <div className="card-surface p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+            أضف عادات وابدأ بتسجيلها لتظهر تحليلات كل عادة هنا.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {perHabitStats.map(({ habit, stats }) => (
+              <div key={habit.id} className="card-surface p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${habit.color}1a`, color: habit.color }}
+                    >
+                      <HabitIcon name={habit.icon} className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm truncate">{habit.title}</div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        أيام مستحقة: {stats.dueDays} • مسجلة: {stats.loggedDays} • تخطي: {stats.skippedDays}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-lg font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
+                    {stats.adherenceRate}%
+                  </div>
+                </div>
+
+                <div
+                  className="h-2 w-full rounded-full overflow-hidden"
+                  style={{ backgroundColor: 'var(--bg-subtle)' }}
+                >
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${stats.adherenceRate}%`,
+                      backgroundColor: habit.color,
+                    }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 gap-2 text-center pt-1">
+                  <div className="p-2 rounded-lg" style={{ backgroundColor: 'var(--bg-app)' }}>
+                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>مكتمل</div>
+                    <div className="text-xs font-bold tabular-nums mt-0.5">{stats.completedDays}</div>
+                  </div>
+                  <div className="p-2 rounded-lg" style={{ backgroundColor: 'var(--bg-app)' }}>
+                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>متوسط التقدم</div>
+                    <div className="text-xs font-bold tabular-nums mt-0.5">{stats.averageProgress}%</div>
+                  </div>
+                  <div className="p-2 rounded-lg" style={{ backgroundColor: 'var(--bg-app)' }}>
+                    <div className="text-[10px] flex items-center justify-center gap-0.5" style={{ color: 'var(--text-muted)' }}>
+                      <Flame className="w-3 h-3" style={{ color: 'var(--warning)' }} />
+                      <span>حالي</span>
+                    </div>
+                    <div className="text-xs font-bold tabular-nums mt-0.5">{stats.currentStreak}</div>
+                  </div>
+                  <div className="p-2 rounded-lg" style={{ backgroundColor: 'var(--bg-app)' }}>
+                    <div className="text-[10px] flex items-center justify-center gap-0.5" style={{ color: 'var(--text-muted)' }}>
+                      <Trophy className="w-3 h-3" style={{ color: 'var(--success)' }} />
+                      <span>أطول</span>
+                    </div>
+                    <div className="text-xs font-bold tabular-nums mt-0.5">{stats.longestStreak}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

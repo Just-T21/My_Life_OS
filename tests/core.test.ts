@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildLogIndex,
+  computeHabitAnalytics,
+  computeHabitStreaks,
+  computeOverallAnalytics,
+  getDailySummary,
+} from '../src/core/domain/analytics';
+import { evaluateAchievements } from '../src/core/domain/achievements';
+import {
+  computeStatusFromValue,
+  evaluateHabitDay,
+} from '../src/core/domain/evaluation';
+import {
+  isHabitDueOnDate,
+  sortHabitsForDisplay,
+} from '../src/core/domain/schedule';
+import {
+  detectPrayerKey,
+  getCairoPrayerTimes,
+  resolveHabitTimeForDate,
+} from '../src/core/domain/prayerTimes';
+import { Habit, HabitLog } from '../src/core/types/domain';
+
+function makeHabit(overrides: Partial<Habit> = {}): Habit {
+  return {
+    id: 'h1',
+    title: 'قراءة',
+    description: '',
+    kind: 'habit',
+    type: 'boolean',
+    category: 'reading',
+    icon: 'BookOpen',
+    color: '#0f766e',
+    targetValue: 1,
+    targetUnit: 'مرة',
+    scheduleType: 'daily',
+    scheduleDays: [],
+    weeklyTarget: 7,
+    customIntervalDays: 1,
+    startDate: '2026-12-01',
+    reminderEnabled: false,
+    sortOrder: 0,
+    status: 'active',
+    createdAt: '2026-12-01T08:00:00.000Z',
+    updatedAt: '2026-12-01T08:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeLog(overrides: Partial<HabitLog> = {}): HabitLog {
+  return {
+    id: `${overrides.habitId ?? 'h1'}_${overrides.date ?? '2026-12-01'}`,
+    habitId: 'h1',
+    date: '2026-12-01',
+    status: 'completed',
+    value: 1,
+    targetSnapshot: 1,
+    updatedAt: '2026-12-01T20:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('Schedule & Due Date Engine', () => {
+  it('excludes days before startDate and paused days', () => {
+    const habit = makeHabit({ startDate: '2026-12-03', status: 'active' });
+    expect(isHabitDueOnDate(habit, '2026-12-02')).toBe(false);
+    expect(isHabitDueOnDate(habit, '2026-12-03')).toBe(true);
+
+    const paused = makeHabit({
+      startDate: '2026-12-01',
+      status: 'paused',
+      pausedAt: '2026-12-04T10:00:00.000Z',
+    });
+    expect(isHabitDueOnDate(paused, '2026-12-03')).toBe(true);
+    expect(isHabitDueOnDate(paused, '2026-12-04')).toBe(false);
+    expect(isHabitDueOnDate(paused, '2026-12-05')).toBe(false);
+  });
+
+  it('handles specific_days, custom interval, and one_time tasks accurately', () => {
+    // 2026-12-05 is Saturday (day 6), 2026-12-06 is Sunday (day 0)
+    const specific = makeHabit({
+      startDate: '2026-12-01',
+      scheduleType: 'specific_days',
+      scheduleDays: [6, 2], // Saturday & Tuesday
+    });
+    expect(isHabitDueOnDate(specific, '2026-12-05')).toBe(true);
+    expect(isHabitDueOnDate(specific, '2026-12-06')).toBe(false);
+
+    const custom = makeHabit({
+      startDate: '2026-12-01',
+      scheduleType: 'custom',
+      customIntervalDays: 3,
+    });
+    expect(isHabitDueOnDate(custom, '2026-12-01')).toBe(true);
+    expect(isHabitDueOnDate(custom, '2026-12-02')).toBe(false);
+    expect(isHabitDueOnDate(custom, '2026-12-04')).toBe(true);
+
+    const oneTime = makeHabit({
+      kind: 'one_time',
+      scheduleType: 'one_time',
+      startDate: '2026-12-01',
+      dueDate: '2026-12-05',
+    });
+    expect(isHabitDueOnDate(oneTime, '2026-12-04')).toBe(false);
+    expect(isHabitDueOnDate(oneTime, '2026-12-05')).toBe(true);
+    expect(isHabitDueOnDate(oneTime, '2026-12-06')).toBe(false);
+  });
+
+  it('sorts manually or by timeOfDay', () => {
+    const h1 = makeHabit({ id: 'a', sortOrder: 1, timeOfDay: '15:00' });
+    const h2 = makeHabit({ id: 'b', sortOrder: 0, timeOfDay: '05:00' });
+    const h3 = makeHabit({ id: 'c', sortOrder: 2, timeOfDay: undefined });
+
+    expect(sortHabitsForDisplay([h1, h2, h3], 'manual').map((h) => h.id)).toEqual([
+      'b',
+      'a',
+      'c',
+    ]);
+    expect(sortHabitsForDisplay([h1, h2, h3], 'time').map((h) => h.id)).toEqual([
+      'b',
+      'a',
+      'c',
+    ]);
+  });
+});
+
+describe('Habit Type Evaluation & Target Snapshot', () => {
+  it('evaluates numeric, duration, and negative habits properly', () => {
+    const water = makeHabit({ type: 'numeric', targetValue: 8, targetUnit: 'كوب' });
+    expect(computeStatusFromValue(water, 0)).toBe('incomplete');
+    expect(computeStatusFromValue(water, 4)).toBe('partial');
+    expect(computeStatusFromValue(water, 8)).toBe('completed');
+
+    const phone = makeHabit({ type: 'negative', targetValue: 2, targetUnit: 'مرة' });
+    expect(computeStatusFromValue(phone, 0)).toBe('completed');
+    expect(computeStatusFromValue(phone, 2)).toBe('completed');
+    expect(computeStatusFromValue(phone, 3)).toBe('partial');
+    expect(computeStatusFromValue(phone, 5)).toBe('incomplete');
+  });
+
+  it('preserves historical targetSnapshot when habit target changes later', () => {
+    // Previously study goal was 30 min, user logged 20 min (partial).
+    // Later user lowered study goal to 10 min. Past log must still reflect 20/30!
+    const study = makeHabit({
+      type: 'duration',
+      targetValue: 10,
+      targetUnit: 'دقيقة',
+    });
+    const oldLog = makeLog({
+      date: '2026-12-01',
+      status: 'partial',
+      value: 20,
+      targetSnapshot: 30,
+    });
+    const evalOld = evaluateHabitDay(study, oldLog);
+    expect(evalOld.target).toBe(30);
+    expect(evalOld.status).toBe('partial');
+    expect(evalOld.displayProgressText).toContain('20 / 30');
+  });
+});
+
+describe('Streaks & Adherence Fairness', () => {
+  it('never breaks streak on non-due rest days, skipped days, or unlogged today', () => {
+    // Specific days: Sat (6) & Tue (2)
+    // 2026-12-01 = Tue (due), 2026-12-05 = Sat (due), 2026-12-08 = Tue (due)
+    const habit = makeHabit({
+      startDate: '2026-12-01',
+      scheduleType: 'specific_days',
+      scheduleDays: [2, 6],
+    });
+    const logs: HabitLog[] = [
+      makeLog({ date: '2026-12-01', status: 'completed' }),
+      makeLog({ date: '2026-12-05', status: 'skipped' }),
+      makeLog({ date: '2026-12-08', status: 'completed' }),
+    ];
+    const index = buildLogIndex(logs);
+    const streaks = computeHabitStreaks(habit, index, '2026-12-09');
+    expect(streaks.currentStreak).toBe(2);
+    expect(streaks.longestStreak).toBe(2);
+
+    // If today (2026-12-12 Sat) is due and not yet logged, yesterday's streak stays intact
+    const streaksTodayUnlogged = computeHabitStreaks(habit, index, '2026-12-12');
+    expect(streaksTodayUnlogged.currentStreak).toBe(2);
+  });
+
+  it('does not count unlogged or skipped days as failure in adherenceRate', () => {
+    const habit = makeHabit({ startDate: '2026-12-01', scheduleType: 'daily' });
+    const logs: HabitLog[] = [
+      makeLog({ date: '2026-12-01', status: 'completed' }),
+      makeLog({ date: '2026-12-02', status: 'skipped' }),
+      // 2026-12-03 is unlogged
+      makeLog({ date: '2026-12-04', status: 'completed' }),
+    ];
+    const index = buildLogIndex(logs);
+    const stats = computeHabitAnalytics(
+      habit,
+      index,
+      '2026-12-01',
+      '2026-12-04',
+      '2026-12-04'
+    );
+    expect(stats.dueDays).toBe(4);
+    expect(stats.skippedDays).toBe(1);
+    expect(stats.unloggedDays).toBe(1);
+    expect(stats.completedDays).toBe(2);
+    // 2 completed out of 2 logged actionable days = 100% adherence (no penalty for skip/unlogged)
+    expect(stats.adherenceRate).toBe(100);
+    // Coverage shows 2 logged out of 3 actionable due days = 67%
+    expect(stats.loggingCoverageRate).toBe(67);
+  });
+
+  it('computes daily summary and overall period comparisons correctly', () => {
+    const h1 = makeHabit({ id: 'h1', startDate: '2026-12-01' });
+    const h2 = makeHabit({ id: 'h2', startDate: '2026-12-01' });
+    const logs: HabitLog[] = [
+      makeLog({ habitId: 'h1', date: '2026-12-05', status: 'completed' }),
+      makeLog({ habitId: 'h2', date: '2026-12-05', status: 'partial', value: 1 }),
+    ];
+    const index = buildLogIndex(logs);
+    const summary = getDailySummary([h1, h2], index, '2026-12-05');
+    expect(summary.dueCount).toBe(2);
+    expect(summary.completedCount).toBe(1);
+    expect(summary.partialCount).toBe(1);
+    expect(summary.completionRate).toBe(75);
+
+    const overall = computeOverallAnalytics([h1, h2], logs, '2026-12-05');
+    expect(overall.totalCompletions).toBe(1);
+    expect(overall.adherenceRate).toBe(75);
+  });
+
+  it('unlocks achievements positively without penalty', () => {
+    const h1 = makeHabit({ id: 'h1', startDate: '2026-12-01' });
+    const logs: HabitLog[] = [
+      makeLog({ habitId: 'h1', date: '2026-12-01', status: 'completed' }),
+      makeLog({ habitId: 'h1', date: '2026-12-02', status: 'completed' }),
+      makeLog({ habitId: 'h1', date: '2026-12-03', status: 'completed' }),
+    ];
+    const result = evaluateAchievements([h1], logs, [], '2026-12-03', 6);
+    const keys = result.newlyUnlocked.map((u) => u.badgeKey);
+    expect(keys).toContain('first_step');
+    expect(keys).toContain('streak_3');
+  });
+});
+
+describe('Cairo Automatic Prayer Times', () => {
+  it('computes accurate chronological Cairo prayer times per date and handles seasons', () => {
+    const winter = getCairoPrayerTimes('2026-12-05');
+    const summer = getCairoPrayerTimes('2026-06-21');
+
+    expect(winter.fajr < winter.dhuhr).toBe(true);
+    expect(winter.dhuhr < winter.asr).toBe(true);
+    expect(winter.asr < winter.maghrib).toBe(true);
+    expect(winter.maghrib < winter.isha).toBe(true);
+
+    // Cairo winter Fajr on Dec 5 ~05:0x, Maghrib ~16:5x
+    expect(winter.fajr.startsWith('05:')).toBe(true);
+    expect(winter.maghrib.startsWith('16:')).toBe(true);
+    // Summer Maghrib in Cairo (with DST) is much later (~19:5x)
+    expect(summer.maghrib > winter.maghrib).toBe(true);
+  });
+
+  it('auto-detects prayer habits and resolves live Cairo times unless disabled', () => {
+    const legacyFajr = makeHabit({ title: 'صلاة الفجر', timeOfDay: '05:00' });
+    expect(detectPrayerKey(legacyFajr)).toBe('fajr');
+
+    const resolved = resolveHabitTimeForDate(legacyFajr, '2026-12-05');
+    expect(resolved.isAutoCairoPrayer).toBe(true);
+    expect(resolved.timeOfDay).toBe(getCairoPrayerTimes('2026-12-05').fajr);
+
+    const manualOverride = makeHabit({
+      title: 'صلاة الفجر',
+      timeOfDay: '04:45',
+      autoPrayerTime: false,
+    });
+    expect(resolveHabitTimeForDate(manualOverride, '2026-12-05').timeOfDay).toBe('04:45');
+  });
+});

@@ -1,0 +1,824 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  createDefaultHabitLibrary,
+  createDefaultSettings,
+} from '../constants/defaults';
+import { evaluateAchievements } from '../domain/achievements';
+import { getTodayKey } from '../domain/date';
+import { computeStatusFromValue } from '../domain/evaluation';
+import { detectPrayerKey } from '../domain/prayerTimes';
+import { StorageAdapter } from '../storage/adapter';
+import {
+  createLocalStorageAdapter,
+  createSupabaseAdapterIfConfigured,
+} from '../storage/factory';
+import { SupabaseStorageAdapter } from '../storage/supabase';
+import {
+  AchievementUnlock,
+  BackupPayload,
+  CheckInStatus,
+  Habit,
+  HabitLibraryItem,
+  HabitLog,
+  UserSettings,
+} from '../types/domain';
+import { HabitFormInput, LibraryItemFormInput } from '../validation/schemas';
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'error' | 'info';
+  text: string;
+}
+
+interface CloudAuthState {
+  configured: boolean;
+  email: string | null;
+  connected: boolean;
+}
+
+interface AppContextValue {
+  loading: boolean;
+  error: string | null;
+  storageMode: 'local' | 'supabase';
+  cloudAuth: CloudAuthState;
+  habits: Habit[];
+  logs: HabitLog[];
+  library: HabitLibraryItem[];
+  settings: UserSettings;
+  achievements: AchievementUnlock[];
+  toasts: ToastMessage[];
+  dismissToast: (id: string) => void;
+  notify: (text: string, type?: ToastMessage['type']) => void;
+  createHabit: (input: HabitFormInput) => Promise<Habit>;
+  updateHabit: (id: string, input: Partial<HabitFormInput>) => Promise<void>;
+  deleteHabit: (id: string) => Promise<void>;
+  togglePauseHabit: (id: string) => Promise<void>;
+  reorderHabits: (orderedIds: string[]) => Promise<void>;
+  checkInHabit: (
+    habitId: string,
+    dateKey: string,
+    status: CheckInStatus,
+    value?: number,
+    note?: string
+  ) => Promise<void>;
+  toggleQuickCheckIn: (habitId: string, dateKey: string) => Promise<void>;
+  stepHabitValue: (habitId: string, dateKey: string, delta: number) => Promise<void>;
+  saveLibraryItem: (
+    input: LibraryItemFormInput,
+    existingId?: string
+  ) => Promise<HabitLibraryItem>;
+  deleteLibraryItem: (id: string) => Promise<void>;
+  resetLibraryDefaults: () => Promise<void>;
+  updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
+  exportBackup: () => Promise<BackupPayload>;
+  importBackup: (payload: BackupPayload) => Promise<void>;
+  clearAllData: () => Promise<void>;
+  signInCloud: (email: string, password: string) => Promise<void>;
+  signUpCloud: (email: string, password: string) => Promise<void>;
+  signOutCloud: () => Promise<void>;
+  syncCloudNow: () => Promise<void>;
+  uploadLocalToCloud: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function generateId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) {
+    const e = err as { message?: unknown; code?: unknown; hint?: unknown };
+    const msg = typeof e.message === 'string' ? e.message : fallback;
+    const code = typeof e.code === 'string' ? ` (${e.code})` : '';
+    return `${msg}${code}`;
+  }
+  return fallback;
+}
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const localAdapterRef = useRef<StorageAdapter>(createLocalStorageAdapter());
+  const supabaseAdapterRef = useRef<SupabaseStorageAdapter | null>(
+    createSupabaseAdapterIfConfigured()
+  );
+
+  const [activeAdapter, setActiveAdapter] = useState<StorageAdapter>(
+    localAdapterRef.current
+  );
+  const [cloudAuth, setCloudAuth] = useState<CloudAuthState>({
+    configured: Boolean(supabaseAdapterRef.current),
+    email: null,
+    connected: false,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [logs, setLogs] = useState<HabitLog[]>([]);
+  const [library, setLibrary] = useState<HabitLibraryItem[]>([]);
+  const [settings, setSettings] = useState<UserSettings>(createDefaultSettings);
+  const [achievements, setAchievements] = useState<AchievementUnlock[]>([]);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (text: string, type: ToastMessage['type'] = 'success') => {
+      const id = generateId('toast');
+      setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
+      setTimeout(() => {
+        dismissToast(id);
+      }, 3600);
+    },
+    [dismissToast]
+  );
+
+  // Sync theme & accent attributes on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', settings.theme);
+    root.setAttribute('data-accent', settings.accentColor);
+    root.setAttribute('dir', settings.language === 'ar' ? 'rtl' : 'ltr');
+    root.setAttribute('lang', settings.language);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute(
+        'content',
+        settings.theme === 'dark' ? '#0b1220' : '#f8fafc'
+      );
+    }
+  }, [settings.theme, settings.accentColor, settings.language]);
+
+  const hydrateFromAdapter = useCallback(async (adapter: StorageAdapter) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const snapshot = await adapter.loadAll();
+      setHabits(snapshot.habits);
+      setLogs(snapshot.logs);
+      setLibrary(snapshot.library);
+      setSettings(snapshot.settings);
+      setAchievements(snapshot.achievements);
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'تعذر تحميل البيانات المحفوظة');
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    async function boot() {
+      const supa = supabaseAdapterRef.current;
+      if (supa) {
+        try {
+          const { data } = await supa.getClient().auth.getSession();
+          if (mounted && data.session?.user) {
+            const snapshot = await supa.loadAll();
+            if (!mounted) return;
+            setCloudAuth({
+              configured: true,
+              email: data.session.user.email ?? null,
+              connected: true,
+            });
+            setActiveAdapter(supa);
+            setHabits(snapshot.habits);
+            setLogs(snapshot.logs);
+            setLibrary(snapshot.library);
+            setSettings(snapshot.settings);
+            setAchievements(snapshot.achievements);
+            setLoading(false);
+            return;
+          }
+        } catch (err) {
+          if (mounted) {
+            notify(
+              `تعذر تحميل السحابة (${extractErrorMessage(err, 'خطأ غير معروف')}) — تم التشغيل محليًا مؤقتًا`,
+              'error'
+            );
+            setCloudAuth({ configured: true, email: null, connected: false });
+            setActiveAdapter(localAdapterRef.current);
+          }
+        }
+      }
+      if (mounted) {
+        await hydrateFromAdapter(localAdapterRef.current);
+      }
+    }
+    boot();
+    return () => {
+      mounted = false;
+    };
+  }, [hydrateFromAdapter, notify]);
+
+  const syncAchievementsAfterChange = useCallback(
+    async (
+      nextHabits: Habit[],
+      nextLogs: HabitLog[],
+      currentAchievements: AchievementUnlock[],
+      weekStartsOn: 6 | 0 | 1
+    ) => {
+      const { newlyUnlocked } = evaluateAchievements(
+        nextHabits,
+        nextLogs,
+        currentAchievements,
+        getTodayKey(),
+        weekStartsOn
+      );
+      if (newlyUnlocked.length > 0) {
+        const merged = [...currentAchievements, ...newlyUnlocked];
+        setAchievements(merged);
+        await activeAdapter.saveAchievements(newlyUnlocked);
+        notify(`إنجاز جديد مفتوح! استمر بهدوء وثبات.`, 'info');
+      }
+    },
+    [activeAdapter, notify]
+  );
+
+  const createHabit = useCallback(
+    async (input: HabitFormInput): Promise<Habit> => {
+      const now = new Date().toISOString();
+      const maxOrder = habits.reduce((m, h) => Math.max(m, h.sortOrder), -1);
+      const habit: Habit = {
+        id: generateId('hab'),
+        title: input.title,
+        description: input.description ?? '',
+        kind: input.kind,
+        type: input.type,
+        category: input.category,
+        icon: input.icon,
+        color: input.color,
+        targetValue:
+          input.type === 'boolean'
+            ? 1
+            : input.type === 'negative'
+              ? Math.max(0, input.targetValue)
+              : Math.max(1, input.targetValue),
+        targetUnit:
+          input.type === 'boolean'
+            ? 'مرة'
+            : input.targetUnit || (input.type === 'duration' ? 'دقيقة' : 'مرة'),
+        scheduleType: input.kind === 'one_time' ? 'one_time' : input.scheduleType,
+        scheduleDays: input.scheduleDays ?? [],
+        weeklyTarget: input.weeklyTarget ?? 3,
+        customIntervalDays: input.customIntervalDays ?? 2,
+        dueDate:
+          input.kind === 'one_time'
+            ? input.dueDate || input.startDate
+            : undefined,
+        startDate: input.startDate,
+        timeOfDay: input.timeOfDay || undefined,
+        prayerKey:
+          input.prayerKey ??
+          detectPrayerKey({ title: input.title, prayerKey: input.prayerKey }),
+        autoPrayerTime:
+          input.autoPrayerTime ??
+          Boolean(
+            input.prayerKey ??
+              detectPrayerKey({ title: input.title, prayerKey: input.prayerKey })
+          ),
+        reminderEnabled: input.reminderEnabled ?? false,
+        sortOrder: maxOrder + 1,
+        status: input.status ?? 'active',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const nextHabits = [...habits, habit];
+      setHabits(nextHabits);
+      await activeAdapter.saveHabit(habit);
+      await syncAchievementsAfterChange(
+        nextHabits,
+        logs,
+        achievements,
+        settings.weekStartsOn
+      );
+      notify('تمت إضافة العادة بنجاح');
+      return habit;
+    },
+    [
+      achievements,
+      activeAdapter,
+      habits,
+      logs,
+      notify,
+      settings.weekStartsOn,
+      syncAchievementsAfterChange,
+    ]
+  );
+
+  const updateHabit = useCallback(
+    async (id: string, input: Partial<HabitFormInput>) => {
+      const target = habits.find((h) => h.id === id);
+      if (!target) return;
+      const now = new Date().toISOString();
+      const nextType = input.type ?? target.type;
+      const nextKind = input.kind ?? target.kind;
+      const updated: Habit = {
+        ...target,
+        ...input,
+        kind: nextKind,
+        type: nextType,
+        scheduleType:
+          nextKind === 'one_time'
+            ? 'one_time'
+            : input.scheduleType ?? target.scheduleType,
+        targetValue:
+          nextType === 'boolean'
+            ? 1
+            : input.targetValue !== undefined
+              ? nextType === 'negative'
+                ? Math.max(0, input.targetValue)
+                : Math.max(1, input.targetValue)
+              : target.targetValue,
+        updatedAt: now,
+      };
+      const nextHabits = habits.map((h) => (h.id === id ? updated : h));
+      setHabits(nextHabits);
+      await activeAdapter.saveHabit(updated);
+      notify('تم تحديث العادة');
+    },
+    [activeAdapter, habits, notify]
+  );
+
+  const deleteHabit = useCallback(
+    async (id: string) => {
+      setHabits((prev) => prev.filter((h) => h.id !== id));
+      setLogs((prev) => prev.filter((l) => l.habitId !== id));
+      await activeAdapter.deleteHabit(id);
+      notify('تم حذف العادة');
+    },
+    [activeAdapter, notify]
+  );
+
+  const togglePauseHabit = useCallback(
+    async (id: string) => {
+      const target = habits.find((h) => h.id === id);
+      if (!target) return;
+      const nextStatus = target.status === 'active' ? 'paused' : 'active';
+      const updated: Habit = {
+        ...target,
+        status: nextStatus,
+        pausedAt: nextStatus === 'paused' ? new Date().toISOString() : undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      setHabits((prev) => prev.map((h) => (h.id === id ? updated : h)));
+      await activeAdapter.saveHabit(updated);
+      notify(
+        nextStatus === 'paused'
+          ? 'تم إيقاف العادة مؤقتًا'
+          : 'تم استئناف العادة بنجاح'
+      );
+    },
+    [activeAdapter, habits, notify]
+  );
+
+  const reorderHabits = useCallback(
+    async (orderedIds: string[]) => {
+      const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+      const now = new Date().toISOString();
+      const nextHabits = habits
+        .map((h) => ({
+          ...h,
+          sortOrder: orderMap.get(h.id) ?? h.sortOrder,
+          updatedAt: now,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+
+      setHabits(nextHabits);
+      await activeAdapter.saveHabitsBulk(nextHabits);
+    },
+    [activeAdapter, habits]
+  );
+
+  const checkInHabit = useCallback(
+    async (
+      habitId: string,
+      dateKey: string,
+      status: CheckInStatus,
+      value?: number,
+      note?: string
+    ) => {
+      const habit = habits.find((h) => h.id === habitId);
+      if (!habit) return;
+      const logId = `${habitId}_${dateKey}`;
+
+      if (status === 'unlogged') {
+        const nextLogs = logs.filter((l) => l.id !== logId);
+        setLogs(nextLogs);
+        await activeAdapter.deleteLog(logId);
+        return;
+      }
+
+      const existing = logs.find((l) => l.id === logId);
+      const targetSnapshot =
+        existing?.targetSnapshot !== undefined
+          ? existing.targetSnapshot
+          : habit.targetValue;
+
+      const resolvedValue =
+        value !== undefined
+          ? value
+          : status === 'completed'
+            ? habit.type === 'negative'
+              ? 0
+              : habit.type === 'boolean'
+                ? 1
+                : targetSnapshot
+            : 0;
+
+      const newLog: HabitLog = {
+        id: logId,
+        habitId,
+        date: dateKey,
+        status,
+        value: resolvedValue,
+        targetSnapshot,
+        note: note ?? existing?.note,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const nextLogs = existing
+        ? logs.map((l) => (l.id === logId ? newLog : l))
+        : [...logs, newLog];
+
+      setLogs(nextLogs);
+      await activeAdapter.saveLog(newLog);
+      await syncAchievementsAfterChange(
+        habits,
+        nextLogs,
+        achievements,
+        settings.weekStartsOn
+      );
+    },
+    [
+      achievements,
+      activeAdapter,
+      habits,
+      logs,
+      settings.weekStartsOn,
+      syncAchievementsAfterChange,
+    ]
+  );
+
+  const toggleQuickCheckIn = useCallback(
+    async (habitId: string, dateKey: string) => {
+      const habit = habits.find((h) => h.id === habitId);
+      if (!habit) return;
+      const existing = logs.find((l) => l.id === `${habitId}_${dateKey}`);
+      if (existing && existing.status === 'completed') {
+        await checkInHabit(habitId, dateKey, 'unlogged');
+      } else {
+        const value =
+          habit.type === 'negative'
+            ? 0
+            : habit.type === 'boolean'
+              ? 1
+              : habit.targetValue;
+        await checkInHabit(habitId, dateKey, 'completed', value);
+      }
+    },
+    [checkInHabit, habits, logs]
+  );
+
+  const stepHabitValue = useCallback(
+    async (habitId: string, dateKey: string, delta: number) => {
+      const habit = habits.find((h) => h.id === habitId);
+      if (!habit) return;
+      const existing = logs.find((l) => l.id === `${habitId}_${dateKey}`);
+      const currentVal = existing?.value ?? 0;
+      const nextVal = Math.max(0, currentVal + delta);
+      const target = existing?.targetSnapshot ?? habit.targetValue;
+      const nextStatus = computeStatusFromValue(habit, nextVal, target);
+      await checkInHabit(habitId, dateKey, nextStatus, nextVal);
+    },
+    [checkInHabit, habits, logs]
+  );
+
+  const saveLibraryItem = useCallback(
+    async (
+      input: LibraryItemFormInput,
+      existingId?: string
+    ): Promise<HabitLibraryItem> => {
+      const now = new Date().toISOString();
+      const existing = existingId
+        ? library.find((item) => item.id === existingId)
+        : undefined;
+      const item: HabitLibraryItem = {
+        id: existing?.id ?? generateId('lib'),
+        title: input.title,
+        description: input.description ?? '',
+        kind: input.kind,
+        type: input.type,
+        category: input.category,
+        icon: input.icon,
+        color: input.color,
+        defaultTargetValue: input.defaultTargetValue,
+        defaultTargetUnit: input.defaultTargetUnit,
+        defaultScheduleType: input.defaultScheduleType,
+        defaultScheduleDays: input.defaultScheduleDays,
+        defaultWeeklyTarget: input.defaultWeeklyTarget,
+        defaultCustomIntervalDays: input.defaultCustomIntervalDays,
+        defaultTimeOfDay: input.defaultTimeOfDay || undefined,
+        isDefault: existing?.isDefault ?? false,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      setLibrary((prev) =>
+        existing
+          ? prev.map((x) => (x.id === item.id ? item : x))
+          : [item, ...prev]
+      );
+      await activeAdapter.saveLibraryItem(item);
+      notify(existing ? 'تم تعديل عنصر المكتبة' : 'تمت إضافة العنصر إلى المكتبة');
+      return item;
+    },
+    [activeAdapter, library, notify]
+  );
+
+  const deleteLibraryItem = useCallback(
+    async (id: string) => {
+      setLibrary((prev) => prev.filter((item) => item.id !== id));
+      await activeAdapter.deleteLibraryItem(id);
+      notify('تم حذف العنصر من المكتبة');
+    },
+    [activeAdapter, notify]
+  );
+
+  const resetLibraryDefaults = useCallback(async () => {
+    const defaults = createDefaultHabitLibrary();
+    setLibrary(defaults);
+    await activeAdapter.replaceLibrary(defaults);
+    notify('تمت استعادة مكتبة العادات الافتراضية');
+  }, [activeAdapter, notify]);
+
+  const updateSettings = useCallback(
+    async (patch: Partial<UserSettings>) => {
+      const updated: UserSettings = {
+        ...settings,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      setSettings(updated);
+      await activeAdapter.saveSettings(updated);
+    },
+    [activeAdapter, settings]
+  );
+
+  const exportBackup = useCallback(async () => {
+    return activeAdapter.exportBackup();
+  }, [activeAdapter]);
+
+  const importBackup = useCallback(
+    async (payload: BackupPayload) => {
+      const snapshot = await activeAdapter.importBackup(payload);
+      setHabits(snapshot.habits);
+      setLogs(snapshot.logs);
+      setLibrary(snapshot.library);
+      setSettings(snapshot.settings);
+      setAchievements(snapshot.achievements);
+      notify('تم استيراد النسخة الاحتياطية بنجاح');
+    },
+    [activeAdapter, notify]
+  );
+
+  const clearAllData = useCallback(async () => {
+    const snapshot = await activeAdapter.clearAll();
+    setHabits(snapshot.habits);
+    setLogs(snapshot.logs);
+    setLibrary(snapshot.library);
+    setSettings(snapshot.settings);
+    setAchievements(snapshot.achievements);
+    notify('تم مسح جميع البيانات وإعادة ضبط التطبيق', 'info');
+  }, [activeAdapter, notify]);
+
+  const hydrateCloudOrMigrateLocal = useCallback(
+    async (supa: SupabaseStorageAdapter) => {
+      const cloudSnapshot = await supa.loadAll();
+      if (cloudSnapshot.habits.length === 0 && cloudSnapshot.logs.length === 0) {
+        const localBackup = await localAdapterRef.current.exportBackup();
+        if (localBackup.habits.length > 0 || localBackup.logs.length > 0) {
+          const migrated = await supa.importBackup(localBackup);
+          setHabits(migrated.habits);
+          setLogs(migrated.logs);
+          setLibrary(migrated.library);
+          setSettings(migrated.settings);
+          setAchievements(migrated.achievements);
+          notify('تم رفع بياناتك المحلية إلى السحابة تلقائيًا');
+          return;
+        }
+      }
+      setHabits(cloudSnapshot.habits);
+      setLogs(cloudSnapshot.logs);
+      setLibrary(cloudSnapshot.library);
+      setSettings(cloudSnapshot.settings);
+      setAchievements(cloudSnapshot.achievements);
+    },
+    [notify]
+  );
+
+  // Auto-refresh when returning to tab while in cloud sync mode
+  useEffect(() => {
+    if (activeAdapter.mode !== 'supabase') return;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void activeAdapter.loadAll().then((snapshot) => {
+          setHabits(snapshot.habits);
+          setLogs(snapshot.logs);
+          setLibrary(snapshot.library);
+          setSettings(snapshot.settings);
+          setAchievements(snapshot.achievements);
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [activeAdapter]);
+
+  const signInCloud = useCallback(
+    async (email: string, password: string) => {
+      const supa = supabaseAdapterRef.current;
+      if (!supa) throw new Error('Supabase غير مهيأ في ملف .env');
+      const { data, error: authErr } = await supa
+        .getClient()
+        .auth.signInWithPassword({ email, password });
+      if (authErr) throw authErr;
+      try {
+        await hydrateCloudOrMigrateLocal(supa);
+        setCloudAuth({
+          configured: true,
+          email: data.user?.email ?? email,
+          connected: true,
+        });
+        setActiveAdapter(supa);
+        notify('تم الاتصال بالمزامنة السحابية بنجاح');
+      } catch (err) {
+        setCloudAuth({ configured: true, email: null, connected: false });
+        setActiveAdapter(localAdapterRef.current);
+        throw new Error(extractErrorMessage(err, 'فشل قراءة الجداول من Supabase'));
+      }
+    },
+    [hydrateCloudOrMigrateLocal, notify]
+  );
+
+  const signUpCloud = useCallback(
+    async (email: string, password: string) => {
+      const supa = supabaseAdapterRef.current;
+      if (!supa) throw new Error('Supabase غير مهيأ في ملف .env');
+      const { data, error: authErr } = await supa.getClient().auth.signUp({
+        email,
+        password,
+      });
+      if (authErr) throw authErr;
+      if (data.session?.user) {
+        try {
+          await hydrateCloudOrMigrateLocal(supa);
+          setCloudAuth({
+            configured: true,
+            email: data.session.user.email ?? email,
+            connected: true,
+          });
+          setActiveAdapter(supa);
+          notify('تم إنشاء الحساب وتفعيل المزامنة السحابية بنجاح');
+          return;
+        } catch (err) {
+          setCloudAuth({ configured: true, email: null, connected: false });
+          setActiveAdapter(localAdapterRef.current);
+          throw new Error(extractErrorMessage(err, 'فشل قراءة الجداول من Supabase'));
+        }
+      }
+      notify('تم إنشاء الحساب! تحقق من بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.', 'info');
+    },
+    [hydrateCloudOrMigrateLocal, notify]
+  );
+
+  const signOutCloud = useCallback(async () => {
+    const supa = supabaseAdapterRef.current;
+    if (supa) {
+      await supa.getClient().auth.signOut();
+    }
+    setCloudAuth((prev) => ({ ...prev, email: null, connected: false }));
+    setActiveAdapter(localAdapterRef.current);
+    await hydrateFromAdapter(localAdapterRef.current);
+    notify('تم الرجوع للوضع المحلي', 'info');
+  }, [hydrateFromAdapter, notify]);
+
+  const syncCloudNow = useCallback(async () => {
+    const supa = supabaseAdapterRef.current;
+    if (!supa || !cloudAuth.connected) return;
+    await hydrateFromAdapter(supa);
+    notify('تمت المزامنة مع السحابة بنجاح');
+  }, [cloudAuth.connected, hydrateFromAdapter, notify]);
+
+  const uploadLocalToCloud = useCallback(async () => {
+    const supa = supabaseAdapterRef.current;
+    if (!supa || !cloudAuth.connected) return;
+    const localBackup = await localAdapterRef.current.exportBackup();
+    const migrated = await supa.importBackup(localBackup);
+    setHabits(migrated.habits);
+    setLogs(migrated.logs);
+    setLibrary(migrated.library);
+    setSettings(migrated.settings);
+    setAchievements(migrated.achievements);
+    notify('تم رفع البيانات المحلية إلى السحابة');
+  }, [cloudAuth.connected, notify]);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      loading,
+      error,
+      storageMode: activeAdapter.mode,
+      cloudAuth,
+      habits,
+      logs,
+      library,
+      settings,
+      achievements,
+      toasts,
+      dismissToast,
+      notify,
+      createHabit,
+      updateHabit,
+      deleteHabit,
+      togglePauseHabit,
+      reorderHabits,
+      checkInHabit,
+      toggleQuickCheckIn,
+      stepHabitValue,
+      saveLibraryItem,
+      deleteLibraryItem,
+      resetLibraryDefaults,
+      updateSettings,
+      exportBackup,
+      importBackup,
+      clearAllData,
+      signInCloud,
+      signUpCloud,
+      signOutCloud,
+      syncCloudNow,
+      uploadLocalToCloud,
+    }),
+    [
+      achievements,
+      activeAdapter.mode,
+      checkInHabit,
+      clearAllData,
+      cloudAuth,
+      createHabit,
+      deleteHabit,
+      deleteLibraryItem,
+      dismissToast,
+      error,
+      exportBackup,
+      habits,
+      importBackup,
+      library,
+      loading,
+      logs,
+      notify,
+      reorderHabits,
+      resetLibraryDefaults,
+      saveLibraryItem,
+      settings,
+      signInCloud,
+      signOutCloud,
+      signUpCloud,
+      stepHabitValue,
+      syncCloudNow,
+      togglePauseHabit,
+      toggleQuickCheckIn,
+      toasts,
+      updateHabit,
+      updateSettings,
+      uploadLocalToCloud,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

@@ -1,0 +1,19 @@
+{
+  "name": "MY LIFE OS",
+  "short_name": "MY LIFE OS",
+  "description": "تطبيق شخصي متكامل لإدارة العادات اليومية والإنتاجية",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
