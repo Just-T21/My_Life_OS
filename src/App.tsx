@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './core/state/AppContext';
 import { Habit, HabitLibraryItem } from './core/types/domain';
 import { AchievementsView } from './modules/achievements/AchievementsView';
 import { AnalyticsView } from './modules/analytics/AnalyticsView';
+import { WelcomeAuthScreen } from './modules/auth/WelcomeAuthScreen';
 import { CalendarView } from './modules/calendar/CalendarView';
 import { DashboardView } from './modules/dashboard/DashboardView';
 import { HabitFormModal } from './modules/habits/HabitFormModal';
@@ -14,7 +15,7 @@ import { AppLayout, AppTab } from './shared/components/AppLayout';
 import { ToastContainer } from './shared/components/ToastContainer';
 
 const AppShell: React.FC = () => {
-  const { loading, error } = useApp();
+  const { loading, error, cloudAuth, guestMode } = useApp();
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayKey());
 
@@ -78,6 +79,15 @@ const AppShell: React.FC = () => {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (cloudAuth.configured && !cloudAuth.connected && !guestMode) {
+    return (
+      <>
+        <WelcomeAuthScreen />
+        <ToastContainer />
+      </>
     );
   }
 

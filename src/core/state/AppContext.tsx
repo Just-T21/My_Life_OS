@@ -49,6 +49,9 @@ interface AppContextValue {
   error: string | null;
   storageMode: 'local' | 'supabase';
   cloudAuth: CloudAuthState;
+  guestMode: boolean;
+  enterGuestMode: () => void;
+  exitGuestMode: () => void;
   habits: Habit[];
   logs: HabitLog[];
   library: HabitLibraryItem[];
@@ -121,6 +124,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     configured: Boolean(supabaseAdapterRef.current),
     email: null,
     connected: false,
+  });
+  const [guestMode, setGuestMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('my_life_os_guest_mode') === 'true';
+    } catch {
+      return false;
+    }
   });
 
   const [loading, setLoading] = useState(true);
@@ -710,15 +720,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [hydrateCloudOrMigrateLocal, notify]
   );
 
+  const enterGuestMode = useCallback(() => {
+    try {
+      window.localStorage.setItem('my_life_os_guest_mode', 'true');
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+    setGuestMode(true);
+  }, []);
+
+  const exitGuestMode = useCallback(() => {
+    try {
+      window.localStorage.removeItem('my_life_os_guest_mode');
+    } catch {
+      // Ignore storage errors
+    }
+    setGuestMode(false);
+  }, []);
+
   const signOutCloud = useCallback(async () => {
     const supa = supabaseAdapterRef.current;
     if (supa) {
       await supa.getClient().auth.signOut();
     }
+    try {
+      window.localStorage.removeItem('my_life_os_guest_mode');
+    } catch {
+      // Ignore storage errors
+    }
+    setGuestMode(false);
     setCloudAuth((prev) => ({ ...prev, email: null, connected: false }));
     setActiveAdapter(localAdapterRef.current);
     await hydrateFromAdapter(localAdapterRef.current);
-    notify('تم الرجوع للوضع المحلي', 'info');
+    notify('تم تسجيل الخروج', 'info');
   }, [hydrateFromAdapter, notify]);
 
   const syncCloudNow = useCallback(async () => {
@@ -747,6 +781,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       error,
       storageMode: activeAdapter.mode,
       cloudAuth,
+      guestMode,
+      enterGuestMode,
+      exitGuestMode,
       habits,
       logs,
       library,
@@ -786,8 +823,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteHabit,
       deleteLibraryItem,
       dismissToast,
+      enterGuestMode,
       error,
+      exitGuestMode,
       exportBackup,
+      guestMode,
       habits,
       importBackup,
       library,

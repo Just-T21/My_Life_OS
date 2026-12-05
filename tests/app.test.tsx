@@ -95,16 +95,21 @@ class MemoryStorageAdapter implements StorageAdapter {
 }
 
 let sharedMemAdapter: MemoryStorageAdapter;
+let mockCloudAdapter: unknown = null;
 
 vi.mock('../src/core/storage/factory', () => ({
-  isSupabaseConfigured: () => false,
+  isSupabaseConfigured: () => Boolean(mockCloudAdapter),
   createLocalStorageAdapter: () => sharedMemAdapter,
-  createSupabaseAdapterIfConfigured: () => null,
+  createSupabaseAdapterIfConfigured: () => mockCloudAdapter,
 }));
 
 describe('MY LIFE OS UI Integration Flows', () => {
   beforeEach(() => {
     sharedMemAdapter = new MemoryStorageAdapter();
+    mockCloudAdapter = null;
+    if (typeof window.localStorage?.clear === 'function') {
+      window.localStorage.clear();
+    }
   });
 
   it('creates a duration habit, checks it in, edits its goal, switches dashboard modes, and persists across remount', async () => {
@@ -225,6 +230,34 @@ describe('MY LIFE OS UI Integration Flows', () => {
     fireEvent.click(screen.getByText('داكن'));
     await waitFor(() => {
       expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    });
+  });
+
+  it('shows WelcomeAuthScreen when cloud is configured and allows entering as Guest', async () => {
+    mockCloudAdapter = {
+      mode: 'supabase',
+      getClient: () => ({
+        auth: {
+          getSession: async () => ({ data: { session: null } }),
+        },
+      }),
+    };
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('دخول ومزامنة')).toBeInTheDocument();
+      expect(
+        screen.getByText('الدخول كضيف (حفظ محلي على هذا الجهاز فقط)')
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByText('الدخول كضيف (حفظ محلي على هذا الجهاز فقط)')
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('ابدأ ببناء يومك بهدوء')).toBeInTheDocument();
     });
   });
 });
