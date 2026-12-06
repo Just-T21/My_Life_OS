@@ -1,17 +1,27 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  BellOff,
+  BellRing,
   Cloud,
   Download,
   Info,
   Moon,
   Palette,
+  Send,
   Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { ACCENT_PALETTES, FONT_OPTIONS } from '../../core/constants/defaults';
 import { PRAYER_CITIES } from '../../core/domain/prayerTimes';
+import {
+  getCurrentPushSubscription,
+  getWebPushSupport,
+  subscribeDeviceToWebPush,
+  triggerTestWebPush,
+  unsubscribeDeviceFromWebPush,
+} from '../../core/notifications/webPush';
 import { useApp } from '../../core/state/AppContext';
 import {
   AccentPalette,
@@ -36,6 +46,7 @@ export const SettingsView: React.FC = () => {
     signOutCloud,
     syncCloudNow,
     uploadLocalToCloud,
+    getSupabaseClient,
     notify,
   } = useApp();
 
@@ -43,6 +54,77 @@ export const SettingsView: React.FC = () => {
   const [cloudEmail, setCloudEmail] = useState('');
   const [cloudPassword, setCloudPassword] = useState('');
   const [cloudBusy, setCloudBusy] = useState(false);
+
+  const pushSupport = getWebPushSupport();
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (pushSupport !== 'supported') {
+      setPushSubscribed(false);
+      return;
+    }
+    void getCurrentPushSubscription()
+      .then((sub) => {
+        if (active) setPushSubscribed(Boolean(sub));
+      })
+      .catch(() => {
+        if (active) setPushSubscribed(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pushSupport, cloudAuth.connected]);
+
+  const handleToggleDevicePush = async () => {
+    const client = getSupabaseClient();
+    if (!client || !cloudAuth.connected) {
+      notify('يجب تسجيل الدخول بحسابك السحابي أولاً لتفعيل إشعارات الخلفية', 'error');
+      return;
+    }
+    setPushBusy(true);
+    try {
+      if (pushSubscribed) {
+        await unsubscribeDeviceFromWebPush(client);
+        setPushSubscribed(false);
+        notify('تم إيقاف إشعارات الخلفية على هذا الجهاز', 'info');
+      } else {
+        const cityTimeZone =
+          PRAYER_CITIES[settings.prayerCity ?? 'cairo']?.timeZone ||
+          Intl.DateTimeFormat().resolvedOptions().timeZone ||
+          'Africa/Cairo';
+        await subscribeDeviceToWebPush(client, cityTimeZone);
+        setPushSubscribed(true);
+        notify('تم تفعيل إشعارات الخلفية لهذا الجهاز بنجاح');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'تعذر تحديث حالة الإشعارات', 'error');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    const client = getSupabaseClient();
+    if (!client || !cloudAuth.connected) {
+      notify('سجّل الدخول بحسابك السحابي أولاً لإرسال إشعار تجريبي', 'error');
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const res = await triggerTestWebPush(client);
+      if (res.mode === 'edge') {
+        notify('تم إرسال إشعار الخلفية الحقيقي بنجاح');
+      } else {
+        notify('تم إرسال إشعار تجريبي محلي من المتصفح (بانتظار رفع Edge Function)', 'info');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'تعذر إرسال الإشعار التجريبي', 'error');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const handleExport = async () => {
     const payload = await exportBackup();
@@ -281,18 +363,90 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Reminders Settings (Honest technical notice) */}
+      {/* Reminders Settings (Real Web Push + Opt-in Daily Summary) */}
       <div className="card-surface p-4 sm:p-5 space-y-3">
-        <h2 className="text-sm font-bold flex items-center gap-2">
-          <Bell className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-          <span>تفضيلات التذكيرات (بنية جاهزة للتوسع)</span>
-        </h2>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-sm font-bold flex items-center gap-2">
+            <Bell className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            <span>الإشعارات والتذكيرات (اختياري)</span>
+          </h2>
+          <span
+            className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold"
+            style={{
+              backgroundColor: pushSubscribed ? 'var(--accent-soft)' : 'var(--bg-app)',
+              color: pushSubscribed ? 'var(--accent)' : 'var(--text-muted)',
+            }}
+          >
+            {pushSubscribed ? 'مفعّل على هذا الجهاز' : 'متوقف افتراضيًا'}
+          </span>
+        </div>
 
-        <div className="flex items-center justify-between gap-3">
+        {/* Device Web Push toggle */}
+        <div
+          className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--bg-app)',
+            borderColor: pushSubscribed ? 'var(--accent)' : 'var(--border-color)',
+          }}
+        >
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold flex items-center gap-1.5">
+              {pushSubscribed ? (
+                <BellRing className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              ) : (
+                <BellOff className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+              )}
+              <span>إشعارات الخلفية لهذا الجهاز (Web Push)</span>
+            </div>
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {pushSupport === 'unsupported'
+                ? 'المتصفح الحالي لا يدعم إشعارات الخلفية Web Push.'
+                : pushSupport === 'missing_vapid'
+                  ? 'مفتاح VITE_VAPID_PUBLIC_KEY غير مضاف بعد في إعدادات النشر.'
+                  : !cloudAuth.connected
+                    ? 'سجّل الدخول بحسابك السحابي بالأسفل لتفعيل اشتراك هذا الجهاز.'
+                    : pushSubscribed
+                      ? 'يصلك تنبيه بمواعيد الصلوات والمهام المفعّل لها تذكير حتى لو المتصفح مغلق.'
+                      : 'مطفأ افتراضيًا — يمكنك تفعيله فقط على الأجهزة التي تريد استقبال الإشعارات عليها.'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {pushSubscribed && (
+              <button
+                type="button"
+                onClick={() => void handleTestPush()}
+                disabled={pushBusy}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                  backgroundColor: 'var(--bg-surface)',
+                }}
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>إرسال إشعار تجريبي</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleToggleDevicePush()}
+              disabled={pushBusy || pushSupport !== 'supported' || !cloudAuth.connected}
+              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: pushSubscribed ? '#dc2626' : 'var(--accent)',
+              }}
+            >
+              {pushSubscribed ? 'إيقاف إشعارات هذا الجهاز' : 'تفعيل إشعارات هذا الجهاز (Web Push)'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-1">
           <div>
             <div className="text-xs font-semibold">تذكير يومي مجمّع</div>
             <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              حفظ وقت التذكير اليومي المفضل في ملف إعداداتك
+              إرسال ملخص بالمهام المتبقية في الوقت المحدد يوميًا
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -311,6 +465,7 @@ export const SettingsView: React.FC = () => {
             />
             <input
               type="checkbox"
+              aria-label="تفعيل التذكير اليومي المجمع"
               checked={settings.dailySummaryReminderEnabled}
               onChange={(e) =>
                 void updateSettings({
@@ -328,7 +483,7 @@ export const SettingsView: React.FC = () => {
         >
           <Info className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            ملاحظة تقنية: التطبيق حاليًا يحفظ تفضيلات التذكير وأوقاتها فقط دون إرسال إشعارات خارج المتصفح. لتفعيل إشعارات حقيقية في الخلفية مستقبلاً يلزم إضافة Service Worker + Web Push VAPID وربط صلاحية Notification API في المتصفح.
+            كل الإشعارات اختيارية ومغلقة افتراضيًا. لتلقي تنبيه لعادة أو صلاة معينة، افتح «تخصيص» داخل العادة وفعّل «تذكير بإشعار عند موعد هذه العادة». على الآيفون (iOS) يلزم تثبيت الموقع على الشاشة الرئيسية أولاً.
           </span>
         </div>
       </div>

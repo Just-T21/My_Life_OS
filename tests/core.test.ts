@@ -28,6 +28,7 @@ import {
 } from '../src/core/domain/prayerTimes';
 import { OfflineFirstCloudAdapter } from '../src/core/storage/offlineFirstCloud';
 import { SyncMutation } from '../src/core/storage/indexedDb';
+import { getWebPushSupport } from '../src/core/notifications/webPush';
 import { Habit, HabitLog } from '../src/core/types/domain';
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
@@ -491,5 +492,11 @@ describe('Offline-First Cloud Sync Queue', () => {
     expect(res.remaining).toBe(0);
     expect(pendingCount).toBe(0);
     expect(cloudLogs.get(log.id)).toEqual(log);
+  });
+});
+
+describe('Web Push Notification Helpers', () => {
+  it('returns unsupported cleanly in non-browser / jsdom environments lacking PushManager', () => {
+    expect(getWebPushSupport()).toBe('unsupported');
   });
 });

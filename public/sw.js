@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-life-os-v3';
+const CACHE_NAME = 'my-life-os-v4';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -38,10 +38,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never intercept Supabase or non-app API requests
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigations with offline App Shell fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -55,7 +53,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for hashed static assets (/assets/...) & icons
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.png') ||
@@ -76,4 +73,53 @@ self.addEventListener('fetch', (event) => {
       )
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'MY LIFE OS',
+    body: 'تذكير لطيف بعاداتك اليومية',
+    url: '/',
+    tag: 'my-life-os-reminder',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      dir: 'rtl',
+      lang: 'ar',
+      tag: payload.tag,
+      data: { url: payload.url || '/' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.focus();
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
 });

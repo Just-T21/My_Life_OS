@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { SupabaseClient } from '@supabase/supabase-js';
 import {
   createDefaultHabitLibrary,
   createDefaultSettings,
@@ -111,6 +112,7 @@ interface AppContextValue {
   signOutCloud: () => Promise<void>;
   syncCloudNow: () => Promise<void>;
   uploadLocalToCloud: () => Promise<void>;
+  getSupabaseClient: () => SupabaseClient | null;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -969,6 +971,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify('تم رفع البيانات المحلية إلى السحابة');
   }, [cloudAuth.connected, getOrCreateCloudAdapter, notify]);
 
+  const getSupabaseClient = useCallback(() => {
+    return supabaseAdapterRef.current?.getClient() ?? null;
+  }, []);
+
   const value = useMemo<AppContextValue>(
     () => ({
       loading,
@@ -1009,6 +1015,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       signOutCloud,
       syncCloudNow,
       uploadLocalToCloud,
+      getSupabaseClient,
     }),
     [
       achievements,
@@ -1024,6 +1031,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       error,
       exitGuestMode,
       exportBackup,
+      getSupabaseClient,
       guestMode,
       habits,
       importBackup,

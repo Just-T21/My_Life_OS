@@ -65,6 +65,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
   const [endTimeOfDay, setEndTimeOfDay] = useState('');
   const [prayerKey, setPrayerKey] = useState<PrayerKey | undefined>(undefined);
   const [autoPrayerTime, setAutoPrayerTime] = useState(false);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
   const [status, setStatus] = useState<'active' | 'paused'>('active');
 
   const [showCustomize, setShowCustomize] = useState(false);
@@ -107,6 +108,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
         setTimeOfDay(editingHabit.timeOfDay || '');
         setEndTimeOfDay(editingHabit.endTimeOfDay || '');
       }
+      setReminderEnabled(Boolean(editingHabit.reminderEnabled));
       setStatus(editingHabit.status);
       setShowCustomize(true);
       setManualOverride(true);
@@ -147,6 +149,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
         setTimeOfDay(templateItem.defaultTimeOfDay || '');
         setEndTimeOfDay('');
       }
+      setReminderEnabled(false);
       setStatus('active');
       setShowCustomize(false);
       setManualOverride(true);
@@ -169,6 +172,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       setAutoPrayerTime(false);
       setTimeOfDay('');
       setEndTimeOfDay('');
+      setReminderEnabled(false);
       setStatus('active');
       setShowCustomize(false);
       setManualOverride(false);
@@ -249,7 +253,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       endTimeOfDay: endTimeOfDay.trim() || undefined,
       prayerKey,
       autoPrayerTime,
-      reminderEnabled: editingHabit?.reminderEnabled ?? false,
+      reminderEnabled,
       status,
     });
 
@@ -734,6 +738,26 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
                 />
               </label>
             )}
+
+            <label
+              className="p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer"
+              style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-surface)' }}
+            >
+              <div>
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  تذكير بإشعار عند موعد هذه العادة
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  يتطلب تفعيل الإشعارات في الإعدادات وتحديد وقت أو ربطها بصلاة
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={reminderEnabled}
+                onChange={(e) => setReminderEnabled(e.target.checked)}
+                className="w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0"
+              />
+            </label>
 
             {/* Icon & Color */}
             <div className="space-y-3">

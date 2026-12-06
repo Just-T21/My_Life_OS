@@ -253,6 +253,11 @@ describe('MY LIFE OS UI Integration Flows', () => {
     await waitFor(() => {
       expect(document.documentElement.getAttribute('data-font')).toBe('cairo');
     });
+
+    // Optional notifications section starts off by default with Web Push toggle
+    expect(screen.getByText('الإشعارات والتذكيرات (اختياري)')).toBeInTheDocument();
+    expect(screen.getByText('متوقف افتراضيًا')).toBeInTheDocument();
+    expect(screen.getByText('تفعيل إشعارات هذا الجهاز (Web Push)')).toBeInTheDocument();
   });
 
   it('shows WelcomeAuthScreen when cloud is configured and allows entering as Guest', async () => {
@@ -295,6 +300,11 @@ describe('MY LIFE OS UI Integration Flows', () => {
     );
     fireEvent.change(nameInput, { target: { value: 'أذكار الصباح' } });
     fireEvent.click(screen.getByText('تخصيص'));
+
+    const reminderCheckbox = screen.getByLabelText(/تذكير بإشعار عند موعد هذه العادة/);
+    expect(reminderCheckbox).not.toBeChecked();
+    fireEvent.click(reminderCheckbox);
+    expect(reminderCheckbox).toBeChecked();
 
     const endInput = screen.getByLabelText('ينتهي وقتها عند (اختياري)');
     fireEvent.change(endInput, { target: { value: '00:01' } });
