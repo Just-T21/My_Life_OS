@@ -51,6 +51,10 @@ export const habitFormSchema = z
       .string()
       .optional()
       .refine((v) => !v || timeRegex.test(v), 'صيغة الوقت غير صالحة (HH:mm)'),
+    endTimeOfDay: z
+      .string()
+      .optional()
+      .refine((v) => !v || timeRegex.test(v), 'صيغة وقت الانتهاء غير صالحة (HH:mm)'),
     prayerKey: z.enum(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']).optional(),
     autoPrayerTime: z.boolean().optional(),
     reminderEnabled: z.boolean().default(false),

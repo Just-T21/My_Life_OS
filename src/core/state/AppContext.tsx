@@ -14,7 +14,11 @@ import {
 import { evaluateAchievements } from '../domain/achievements';
 import { getTodayKey } from '../domain/date';
 import { computeStatusFromValue } from '../domain/evaluation';
-import { detectPrayerKey, inferPrayerTimingForNow } from '../domain/prayerTimes';
+import {
+  detectPrayerKey,
+  inferPrayerTimingForNow,
+  isDuhaHabit,
+} from '../domain/prayerTimes';
 import { StorageAdapter } from '../storage/adapter';
 import {
   createLocalStorageAdapter,
@@ -307,14 +311,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : undefined,
         startDate: input.startDate,
         timeOfDay: input.timeOfDay || undefined,
+        endTimeOfDay: input.endTimeOfDay || undefined,
         prayerKey:
           input.prayerKey ??
           detectPrayerKey({ title: input.title, prayerKey: input.prayerKey }),
         autoPrayerTime:
           input.autoPrayerTime ??
           Boolean(
-            input.prayerKey ??
-              detectPrayerKey({ title: input.title, prayerKey: input.prayerKey })
+            input.prayerKey ||
+              detectPrayerKey({ title: input.title, prayerKey: input.prayerKey }) ||
+              isDuhaHabit({ title: input.title })
           ),
         reminderEnabled: input.reminderEnabled ?? false,
         sortOrder: maxOrder + 1,

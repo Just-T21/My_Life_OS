@@ -21,7 +21,9 @@ import {
   detectPrayerKey,
   getCairoPrayerTimes,
   getCityPrayerTimes,
+  getDuhaWindow,
   inferPrayerTimingForNow,
+  isHabitWindowExpired,
   resolveHabitTimeForDate,
 } from '../src/core/domain/prayerTimes';
 import { Habit, HabitLog } from '../src/core/types/domain';
@@ -375,5 +377,21 @@ describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
     const cairo = getCityPrayerTimes('2026-12-06', 'cairo');
     const makkah = getCityPrayerTimes('2026-12-06', 'makkah');
     expect(cairo.fajr).not.toBe(makkah.fajr);
+  });
+
+  it('computes Duha time window and flags expiration after endTime', () => {
+    const duhaHabit = makeHabit({ title: 'صلاة الضحى' });
+    const window = getDuhaWindow('2026-12-06', 'cairo');
+    expect(window.start < window.end).toBe(true);
+
+    const duringDuha = new Date(2026, 11, 6, 9, 0, 0);
+    const afterDuha = new Date(2026, 11, 6, 13, 0, 0);
+
+    expect(
+      isHabitWindowExpired(duhaHabit, '2026-12-06', 'cairo', duringDuha).expired
+    ).toBe(false);
+    expect(
+      isHabitWindowExpired(duhaHabit, '2026-12-06', 'cairo', afterDuha).expired
+    ).toBe(true);
   });
 });

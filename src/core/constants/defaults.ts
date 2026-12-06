@@ -1,4 +1,4 @@
-import { getCairoPrayerTimes } from '../domain/prayerTimes';
+import { getCairoPrayerTimes, getDuhaWindow } from '../domain/prayerTimes';
 import {
   AccentPalette,
   DashboardWidgetConfig,
@@ -91,6 +91,7 @@ export function createDefaultSettings(): UserSettings {
 export function createDefaultHabitLibrary(): HabitLibraryItem[] {
   const now = new Date().toISOString();
   const cairoPrayers = getCairoPrayerTimes();
+  const duhaWindow = getDuhaWindow();
   const templates: Omit<HabitLibraryItem, 'isDefault' | 'createdAt' | 'updatedAt'>[] = [
     // Worship (automatically synced to Cairo daily prayer times)
     {
@@ -182,6 +183,23 @@ export function createDefaultHabitLibrary(): HabitLibraryItem[] {
       defaultCustomIntervalDays: 1,
       defaultTimeOfDay: cairoPrayers.isha,
       prayerKey: 'isha',
+    },
+    {
+      id: 'lib_duha',
+      title: 'صلاة الضحى',
+      description: 'صلاة الضحى ضمن نافذتها اليومية من بعد الشروق حتى قبل الظهر',
+      kind: 'habit',
+      type: 'boolean',
+      category: 'worship',
+      icon: 'Sun',
+      color: '#0f766e',
+      defaultTargetValue: 1,
+      defaultTargetUnit: 'مرة',
+      defaultScheduleType: 'daily',
+      defaultScheduleDays: [],
+      defaultWeeklyTarget: 7,
+      defaultCustomIntervalDays: 1,
+      defaultTimeOfDay: duhaWindow.start,
     },
     // Health
     {

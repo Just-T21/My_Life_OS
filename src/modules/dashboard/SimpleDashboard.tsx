@@ -432,6 +432,9 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
                 onUpdatePrayerInsights={(insights) =>
                   void updatePrayerInsights(habit.id, selectedDate, insights)
                 }
+                onMarkIncomplete={() =>
+                  void checkInHabit(habit.id, selectedDate, 'incomplete')
+                }
                 onSkip={() => void checkInHabit(habit.id, selectedDate, 'skipped')}
                 onOpenDetail={() => setDetailHabit(habit)}
                 onEditHabit={() => onEditHabit(habit)}

@@ -1,5 +1,10 @@
 import { HabitCategory, HabitType, PrayerKey } from '../types/domain';
-import { detectPrayerKey, getCairoPrayerTimes } from './prayerTimes';
+import {
+  detectPrayerKey,
+  getCairoPrayerTimes,
+  getDuhaWindow,
+  isDuhaHabit,
+} from './prayerTimes';
 
 export interface SmartHabitInference {
   category: HabitCategory;
@@ -11,6 +16,7 @@ export interface SmartHabitInference {
   prayerKey?: PrayerKey;
   autoPrayerTime: boolean;
   timeOfDay?: string;
+  endTimeOfDay?: string;
   confidence: 'high' | 'default';
 }
 
@@ -80,6 +86,23 @@ export function inferHabitFromTitle(
       prayerKey,
       autoPrayerTime: true,
       timeOfDay: getCairoPrayerTimes(dateKey)[prayerKey],
+      confidence: 'high',
+    };
+  }
+
+  // 1b. Check Duha prayer (time-windowed worship)
+  if (isDuhaHabit({ title })) {
+    const duha = getDuhaWindow(dateKey);
+    return {
+      category: 'worship',
+      type: 'boolean',
+      targetValue: 1,
+      targetUnit: 'مرة',
+      icon: 'Sun',
+      color: '#0f766e',
+      autoPrayerTime: true,
+      timeOfDay: duha.start,
+      endTimeOfDay: duha.end,
       confidence: 'high',
     };
   }

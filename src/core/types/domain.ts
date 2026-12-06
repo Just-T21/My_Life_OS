@@ -80,6 +80,8 @@ export interface Habit {
   startDate: string;
   /** HH:mm optional time used for time sorting & future reminders */
   timeOfDay?: string;
+  /** HH:mm optional closing time for time-windowed habits (e.g., Duha prayer) */
+  endTimeOfDay?: string;
   /** Optional mapping to Cairo daily prayer times */
   prayerKey?: PrayerKey;
   /** When true (default for prayer habits), timeOfDay updates automatically daily for Cairo */

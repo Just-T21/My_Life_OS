@@ -180,24 +180,90 @@ export function detectPrayerKey(
   return undefined;
 }
 
-export function resolveHabitTimeForDate(
-  habit: Pick<Habit, 'prayerKey' | 'autoPrayerTime' | 'timeOfDay' | 'title'>,
+export function isDuhaHabit(habit: Pick<Habit, 'title'>): boolean {
+  const normalized = habit.title.trim().toLowerCase();
+  return normalized.includes('ضحى') || normalized.includes('duha');
+}
+
+function addMinutesToHHmm(hhmm: string, deltaMinutes: number): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const total = ((h * 60 + m + deltaMinutes) % (24 * 60) + 24 * 60) % (24 * 60);
+  const nextH = String(Math.floor(total / 60)).padStart(2, '0');
+  const nextM = String(total % 60).padStart(2, '0');
+  return `${nextH}:${nextM}`;
+}
+
+export function getDuhaWindow(
   dateKey: string = getTodayKey(),
   cityId: PrayerCityId = 'cairo'
-): { timeOfDay: string | undefined; isAutoCairoPrayer: boolean; prayerKey?: PrayerKey } {
+): { start: string; end: string } {
+  const times = getCityPrayerTimes(dateKey, cityId);
+  return {
+    start: addMinutesToHHmm(times.sunrise, 15),
+    end: addMinutesToHHmm(times.dhuhr, -10),
+  };
+}
+
+export function resolveHabitTimeForDate(
+  habit: Pick<Habit, 'prayerKey' | 'autoPrayerTime' | 'timeOfDay' | 'endTimeOfDay' | 'title'>,
+  dateKey: string = getTodayKey(),
+  cityId: PrayerCityId = 'cairo'
+): {
+  timeOfDay: string | undefined;
+  endTimeOfDay: string | undefined;
+  isAutoCairoPrayer: boolean;
+  prayerKey?: PrayerKey;
+  isDuha?: boolean;
+} {
   const prayerKey = detectPrayerKey(habit);
   if (prayerKey && habit.autoPrayerTime !== false) {
     const times = getCityPrayerTimes(dateKey, cityId);
     return {
       timeOfDay: times[prayerKey],
+      endTimeOfDay: habit.endTimeOfDay,
       isAutoCairoPrayer: true,
       prayerKey,
     };
   }
+  if (isDuhaHabit(habit) && habit.autoPrayerTime !== false) {
+    const duha = getDuhaWindow(dateKey, cityId);
+    return {
+      timeOfDay: duha.start,
+      endTimeOfDay: duha.end,
+      isAutoCairoPrayer: true,
+      isDuha: true,
+    };
+  }
   return {
     timeOfDay: habit.timeOfDay,
+    endTimeOfDay: habit.endTimeOfDay,
     isAutoCairoPrayer: false,
     prayerKey,
+  };
+}
+
+export function isHabitWindowExpired(
+  habit: Pick<Habit, 'prayerKey' | 'autoPrayerTime' | 'timeOfDay' | 'endTimeOfDay' | 'title'>,
+  dateKey: string,
+  cityId: PrayerCityId = 'cairo',
+  now: Date = new Date()
+): { expired: boolean; endTimeOfDay?: string } {
+  const resolved = resolveHabitTimeForDate(habit, dateKey, cityId);
+  if (!resolved.endTimeOfDay) return { expired: false };
+
+  const today = getTodayKey(now);
+  if (dateKey < today) {
+    return { expired: true, endTimeOfDay: resolved.endTimeOfDay };
+  }
+  if (dateKey > today) {
+    return { expired: false, endTimeOfDay: resolved.endTimeOfDay };
+  }
+
+  const city = PRAYER_CITIES[cityId] ?? PRAYER_CITIES.cairo;
+  const currentHHmm = formatHHmmInZone(now, city.timeZone);
+  return {
+    expired: currentHHmm >= resolved.endTimeOfDay,
+    endTimeOfDay: resolved.endTimeOfDay,
   };
 }
 

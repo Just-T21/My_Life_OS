@@ -283,4 +283,33 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('ابدأ ببناء يومك بهدوء')).toBeInTheDocument();
     });
   });
+
+  it('shows expired-window quick actions for habits with endTimeOfDay and marks missed cleanly', async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('ابدأ ببناء يومك بهدوء')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByText('إضافة عادة أو مهمة')[0]);
+    const nameInput = screen.getByPlaceholderText(
+      'مثال: صلاة الفجر، مذاكرة 20 دقيقة، قراءة 5 صفحات...'
+    );
+    fireEvent.change(nameInput, { target: { value: 'أذكار الصباح' } });
+    fireEvent.click(screen.getByText('تخصيص'));
+
+    const endInput = screen.getByLabelText('ينتهي وقتها عند (اختياري)');
+    fireEvent.change(endInput, { target: { value: '00:01' } });
+    fireEvent.click(screen.getByText('إضافة للقائمة'));
+
+    await waitFor(() => {
+      expect(screen.getByText('أذكار الصباح')).toBeInTheDocument();
+      expect(screen.getByText('انتهى وقتها (00:01)')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('فاتت اليوم'));
+    await waitFor(() => {
+      expect(screen.getByText('غير مكتملة')).toBeInTheDocument();
+      expect(screen.queryByText('انتهى وقتها (00:01)')).not.toBeInTheDocument();
+    });
+  });
 });

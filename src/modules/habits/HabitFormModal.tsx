@@ -7,7 +7,9 @@ import {
 import { getArabicDayShort, getTodayKey } from '../../core/domain/date';
 import {
   detectPrayerKey,
-  getCairoPrayerTimes,
+  getCityPrayerTimes,
+  getDuhaWindow,
+  isDuhaHabit,
 } from '../../core/domain/prayerTimes';
 import { inferHabitFromTitle } from '../../core/domain/smartClassifier';
 import { useApp } from '../../core/state/AppContext';
@@ -41,8 +43,9 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
   editingHabit,
   templateItem,
 }) => {
-  const { createHabit, updateHabit } = useApp();
+  const { createHabit, updateHabit, settings } = useApp();
   const today = getTodayKey();
+  const cityId = settings.prayerCity ?? 'cairo';
 
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<HabitKind>('habit');
@@ -59,6 +62,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
   const [startDate, setStartDate] = useState(today);
   const [dueDate, setDueDate] = useState(today);
   const [timeOfDay, setTimeOfDay] = useState('');
+  const [endTimeOfDay, setEndTimeOfDay] = useState('');
   const [prayerKey, setPrayerKey] = useState<PrayerKey | undefined>(undefined);
   const [autoPrayerTime, setAutoPrayerTime] = useState(false);
   const [status, setStatus] = useState<'active' | 'paused'>('active');
@@ -88,14 +92,21 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       setStartDate(editingHabit.startDate);
       setDueDate(editingHabit.dueDate || editingHabit.startDate);
       const detected = detectPrayerKey(editingHabit);
+      const isDuha = isDuhaHabit(editingHabit);
       setPrayerKey(detected);
-      const isAuto = Boolean(detected && editingHabit.autoPrayerTime !== false);
+      const isAuto = Boolean((detected || isDuha) && editingHabit.autoPrayerTime !== false);
       setAutoPrayerTime(isAuto);
-      setTimeOfDay(
-        isAuto && detected
-          ? getCairoPrayerTimes(today)[detected]
-          : editingHabit.timeOfDay || ''
-      );
+      if (isAuto && detected) {
+        setTimeOfDay(getCityPrayerTimes(today, cityId)[detected]);
+        setEndTimeOfDay(editingHabit.endTimeOfDay || '');
+      } else if (isAuto && isDuha) {
+        const duha = getDuhaWindow(today, cityId);
+        setTimeOfDay(duha.start);
+        setEndTimeOfDay(duha.end);
+      } else {
+        setTimeOfDay(editingHabit.timeOfDay || '');
+        setEndTimeOfDay(editingHabit.endTimeOfDay || '');
+      }
       setStatus(editingHabit.status);
       setShowCustomize(true);
       setManualOverride(true);
@@ -122,13 +133,20 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
         title: templateItem.title,
         prayerKey: templateItem.prayerKey,
       });
+      const isDuha = isDuhaHabit({ title: templateItem.title });
       setPrayerKey(detected);
-      setAutoPrayerTime(Boolean(detected));
-      setTimeOfDay(
-        detected
-          ? getCairoPrayerTimes(today)[detected]
-          : templateItem.defaultTimeOfDay || ''
-      );
+      setAutoPrayerTime(Boolean(detected || isDuha));
+      if (detected) {
+        setTimeOfDay(getCityPrayerTimes(today, cityId)[detected]);
+        setEndTimeOfDay('');
+      } else if (isDuha) {
+        const duha = getDuhaWindow(today, cityId);
+        setTimeOfDay(duha.start);
+        setEndTimeOfDay(duha.end);
+      } else {
+        setTimeOfDay(templateItem.defaultTimeOfDay || '');
+        setEndTimeOfDay('');
+      }
       setStatus('active');
       setShowCustomize(false);
       setManualOverride(true);
@@ -150,11 +168,12 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       setPrayerKey(undefined);
       setAutoPrayerTime(false);
       setTimeOfDay('');
+      setEndTimeOfDay('');
       setStatus('active');
       setShowCustomize(false);
       setManualOverride(false);
     }
-  }, [editingHabit, open, templateItem, today]);
+  }, [cityId, editingHabit, open, templateItem, today]);
 
   const handleTitleChange = (nextTitle: string) => {
     setTitle(nextTitle);
@@ -168,10 +187,16 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       setColor(inferred.color);
       setPrayerKey(inferred.prayerKey);
       setAutoPrayerTime(inferred.autoPrayerTime);
-      if (inferred.timeOfDay) {
-        setTimeOfDay(inferred.timeOfDay);
+      if (inferred.prayerKey) {
+        setTimeOfDay(getCityPrayerTimes(today, cityId)[inferred.prayerKey]);
+        setEndTimeOfDay('');
+      } else if (isDuhaHabit({ title: nextTitle })) {
+        const duha = getDuhaWindow(today, cityId);
+        setTimeOfDay(duha.start);
+        setEndTimeOfDay(duha.end);
       } else {
-        setTimeOfDay('');
+        setTimeOfDay(inferred.timeOfDay || '');
+        setEndTimeOfDay(inferred.endTimeOfDay || '');
       }
     }
   };
@@ -221,6 +246,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       dueDate: kind === 'one_time' ? dueDate : undefined,
       startDate,
       timeOfDay: timeOfDay.trim() || undefined,
+      endTimeOfDay: endTimeOfDay.trim() || undefined,
       prayerKey,
       autoPrayerTime,
       reminderEnabled: editingHabit?.reminderEnabled ?? false,
@@ -640,15 +666,38 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                  {autoPrayerTime && prayerKey
-                    ? 'الوقت (تلقائي حسب القاهرة)'
+                  {autoPrayerTime && (prayerKey || isDuhaHabit({ title }))
+                    ? 'الوقت (تلقائي حسب مدينتك)'
                     : 'الوقت المفضل (للترتيب)'}
                 </label>
                 <input
                   type="time"
                   value={timeOfDay}
-                  disabled={Boolean(autoPrayerTime && prayerKey)}
+                  disabled={Boolean(autoPrayerTime && (prayerKey || isDuhaHabit({ title })))}
                   onChange={(e) => setTimeOfDay(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl text-sm border outline-none disabled:opacity-70"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="habit-end-time"
+                  className="block text-xs font-semibold mb-1.5"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  ينتهي وقتها عند (اختياري)
+                </label>
+                <input
+                  id="habit-end-time"
+                  type="time"
+                  value={endTimeOfDay}
+                  disabled={Boolean(autoPrayerTime && isDuhaHabit({ title }))}
+                  onChange={(e) => setEndTimeOfDay(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl text-sm border outline-none disabled:opacity-70"
                   style={{
                     backgroundColor: 'var(--bg-surface)',
@@ -659,13 +708,13 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
               </div>
             </div>
 
-            {prayerKey && (
+            {(prayerKey || isDuhaHabit({ title })) && (
               <label
                 className="p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer"
                 style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--accent-soft)' }}
               >
                 <span className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                  ضبط تلقائي على مواقيت القاهرة اليومية
+                  ضبط تلقائي على مواقيت مدينتك اليومية
                 </span>
                 <input
                   type="checkbox"
@@ -673,8 +722,12 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
                   onChange={(e) => {
                     const checked = e.target.checked;
                     setAutoPrayerTime(checked);
-                    if (checked) {
-                      setTimeOfDay(getCairoPrayerTimes(today)[prayerKey]);
+                    if (checked && prayerKey) {
+                      setTimeOfDay(getCityPrayerTimes(today, cityId)[prayerKey]);
+                    } else if (checked && isDuhaHabit({ title })) {
+                      const duha = getDuhaWindow(today, cityId);
+                      setTimeOfDay(duha.start);
+                      setEndTimeOfDay(duha.end);
                     }
                   }}
                   className="w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0"

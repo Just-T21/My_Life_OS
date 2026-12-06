@@ -15,6 +15,7 @@ import {
   SkipForward,
   SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   evaluateHabitDay,
@@ -22,6 +23,7 @@ import {
 } from '../../core/domain/evaluation';
 import {
   PRAYER_CITIES,
+  isHabitWindowExpired,
   resolveHabitTimeForDate,
 } from '../../core/domain/prayerTimes';
 import { getHabitScheduleLabel } from '../../core/domain/schedule';
@@ -49,6 +51,7 @@ interface HabitRowProps {
     prayerTiming?: PrayerTiming;
     prayerCongregation?: PrayerCongregation;
   }) => void;
+  onMarkIncomplete: () => void;
   onSkip: () => void;
   onOpenDetail: () => void;
   onEditHabit: () => void;
@@ -74,6 +77,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
   onToggleQuick,
   onStepValue,
   onUpdatePrayerInsights,
+  onMarkIncomplete,
   onSkip,
   onOpenDetail,
   onEditHabit,
@@ -95,6 +99,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
 
   const stepAmount = 1;
   const resolvedTime = resolveHabitTimeForDate(habit, dateKey, prayerCity);
+  const windowCheck = isHabitWindowExpired(habit, dateKey, prayerCity);
   const cityShortName = (PRAYER_CITIES[prayerCity] ?? PRAYER_CITIES.cairo).label.split('،')[0];
 
   return (
@@ -134,9 +139,11 @@ export const HabitRow: React.FC<HabitRowProps> = ({
               ? 'var(--success)'
               : isPartial
                 ? 'var(--warning-soft)'
-                : isSkipped
-                  ? 'var(--skip-soft)'
-                  : 'transparent',
+                : isIncomplete
+                  ? 'var(--danger-soft)'
+                  : isSkipped
+                    ? 'var(--skip-soft)'
+                    : 'transparent',
             borderColor: isCompleted
               ? 'var(--success)'
               : isPartial
@@ -150,15 +157,19 @@ export const HabitRow: React.FC<HabitRowProps> = ({
               ? '#ffffff'
               : isPartial
                 ? 'var(--warning)'
-                : isSkipped
-                  ? 'var(--skip)'
-                  : 'transparent',
+                : isIncomplete
+                  ? 'var(--danger)'
+                  : isSkipped
+                    ? 'var(--skip)'
+                    : 'transparent',
           }}
         >
           {isCompleted ? (
             <Check className="w-4 h-4 stroke-[3]" />
           ) : isPartial ? (
             <Minus className="w-4 h-4 stroke-[3]" />
+          ) : isIncomplete ? (
+            <X className="w-4 h-4 stroke-[3]" />
           ) : isSkipped ? (
             <SkipForward className="w-3.5 h-3.5" />
           ) : null}
@@ -209,6 +220,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
               >
                 <Clock className="w-3 h-3" />
                 {resolvedTime.timeOfDay}
+                {resolvedTime.endTimeOfDay && ` – ${resolvedTime.endTimeOfDay}`}
                 {resolvedTime.isAutoCairoPrayer && (
                   <span className="text-[10px] opacity-80">({cityShortName})</span>
                 )}
@@ -354,6 +366,19 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
+                      onMarkIncomplete();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:opacity-80 text-right cursor-pointer"
+                    style={{ color: 'var(--danger)' }}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>لم تُنفّذ / فاتت اليوم</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
                       onSkip();
                     }}
                     className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:opacity-80 text-right cursor-pointer"
@@ -449,6 +474,46 @@ export const HabitRow: React.FC<HabitRowProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Expired Time-Window Quick Actions (e.g. Duha prayer after its window ends) */}
+      {evalResult.status === 'unlogged' && windowCheck.expired && (
+        <div
+          className="px-3.5 sm:px-4 pb-3 pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px]"
+          style={{ borderColor: 'var(--border-color)' }}
+        >
+          <span style={{ color: 'var(--warning)' }} className="font-semibold">
+            انتهى وقتها ({windowCheck.endTimeOfDay})
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onMarkIncomplete}
+              className="px-2.5 py-1 rounded-lg font-semibold border cursor-pointer inline-flex items-center gap-1"
+              style={{
+                backgroundColor: 'var(--danger-soft)',
+                borderColor: 'var(--danger)',
+                color: 'var(--danger)',
+              }}
+            >
+              <X className="w-3 h-3" />
+              <span>فاتت اليوم</span>
+            </button>
+            <button
+              type="button"
+              onClick={onSkip}
+              className="px-2.5 py-1 rounded-lg font-semibold border cursor-pointer inline-flex items-center gap-1"
+              style={{
+                backgroundColor: 'var(--bg-app)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <SkipForward className="w-3 h-3" />
+              <span>تخطي</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Optional Prayer Insights Strip (purely informational, never affects score) */}
       {resolvedTime.prayerKey && isCompleted && onUpdatePrayerInsights && (
