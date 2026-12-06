@@ -352,8 +352,12 @@ describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
     expect(insights.onTimeCount).toBe(1);
     expect(insights.lateCount).toBe(1);
     expect(insights.onTimeRate).toBe(50);
+    expect(insights.lateRate).toBe(50);
     expect(insights.congregationCount).toBe(1);
     expect(insights.soloCount).toBe(1);
     expect(insights.congregationRate).toBe(50);
+    expect(insights.soloRate).toBe(50);
+    expect(insights.perPrayer.fajr.solo).toBe(1);
+    expect(insights.perPrayer.fajr.late).toBe(1);
   });
 });

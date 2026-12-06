@@ -526,21 +526,21 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                   prayerCongregation: log?.prayerCongregation === 'solo' ? undefined : 'solo',
                 })
               }
+              aria-pressed={log?.prayerCongregation === 'solo'}
               className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
               style={{
                 backgroundColor:
-                  log?.prayerCongregation === 'solo' ? 'var(--bg-subtle)' : 'var(--bg-app)',
+                  log?.prayerCongregation === 'solo'
+                    ? 'rgba(99, 102, 241, 0.14)'
+                    : 'var(--bg-app)',
                 borderColor:
-                  log?.prayerCongregation === 'solo'
-                    ? 'var(--border-strong)'
-                    : 'var(--border-color)',
+                  log?.prayerCongregation === 'solo' ? '#6366f1' : 'var(--border-color)',
                 color:
-                  log?.prayerCongregation === 'solo'
-                    ? 'var(--text-primary)'
-                    : 'var(--text-secondary)',
+                  log?.prayerCongregation === 'solo' ? '#6366f1' : 'var(--text-secondary)',
+                fontWeight: log?.prayerCongregation === 'solo' ? 700 : 500,
               }}
             >
-              منفرد
+              {log?.prayerCongregation === 'solo' ? '✓ منفرد' : 'منفرد'}
             </button>
           </div>
         </div>

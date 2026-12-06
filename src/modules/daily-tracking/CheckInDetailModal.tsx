@@ -276,21 +276,20 @@ export const CheckInDetailModal: React.FC<CheckInDetailModalProps> = ({
                     prayerCongregation === 'solo' ? undefined : 'solo'
                   )
                 }
+                aria-pressed={prayerCongregation === 'solo'}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
                 style={{
                   backgroundColor:
-                    prayerCongregation === 'solo' ? 'var(--bg-subtle)' : 'var(--bg-surface)',
+                    prayerCongregation === 'solo'
+                      ? 'rgba(99, 102, 241, 0.14)'
+                      : 'var(--bg-surface)',
                   borderColor:
-                    prayerCongregation === 'solo'
-                      ? 'var(--border-strong)'
-                      : 'var(--border-color)',
+                    prayerCongregation === 'solo' ? '#6366f1' : 'var(--border-color)',
                   color:
-                    prayerCongregation === 'solo'
-                      ? 'var(--text-primary)'
-                      : 'var(--text-secondary)',
+                    prayerCongregation === 'solo' ? '#6366f1' : 'var(--text-secondary)',
                 }}
               >
-                منفرد
+                {prayerCongregation === 'solo' ? '✓ منفرد' : 'منفرد'}
               </button>
             </div>
           </div>

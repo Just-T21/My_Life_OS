@@ -477,9 +477,11 @@ export interface PrayerInsightsSummary {
   onTimeCount: number;
   lateCount: number;
   onTimeRate: number | null;
+  lateRate: number | null;
   congregationCount: number;
   soloCount: number;
   congregationRate: number | null;
+  soloRate: number | null;
   perPrayer: Record<PrayerKey, PrayerPerItemInsight>;
 }
 
@@ -537,17 +539,21 @@ export function computePrayerInsights(
 
   const timingRecorded = onTimeCount + lateCount;
   const congRecorded = congregationCount + soloCount;
+  const onTimeRate =
+    timingRecorded > 0 ? Math.round((onTimeCount / timingRecorded) * 100) : null;
+  const congregationRate =
+    congRecorded > 0 ? Math.round((congregationCount / congRecorded) * 100) : null;
 
   return {
     totalCompletedPrayers,
     onTimeCount,
     lateCount,
-    onTimeRate:
-      timingRecorded > 0 ? Math.round((onTimeCount / timingRecorded) * 100) : null,
+    onTimeRate,
+    lateRate: onTimeRate !== null ? 100 - onTimeRate : null,
     congregationCount,
     soloCount,
-    congregationRate:
-      congRecorded > 0 ? Math.round((congregationCount / congRecorded) * 100) : null,
+    congregationRate,
+    soloRate: congregationRate !== null ? 100 - congregationRate : null,
     perPrayer,
   };
 }

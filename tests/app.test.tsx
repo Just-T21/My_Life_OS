@@ -218,7 +218,10 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('في جماعة')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText('بعد الوقت'));
-    fireEvent.click(screen.getByText('في جماعة'));
+    fireEvent.click(screen.getByText('منفرد'));
+    await waitFor(() => {
+      expect(screen.getByText('✓ منفرد')).toHaveAttribute('aria-pressed', 'true');
+    });
 
     // Navigate to Calendar & Analytics
     fireEvent.click(screen.getAllByText('التقويم')[0]);

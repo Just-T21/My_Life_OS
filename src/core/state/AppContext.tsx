@@ -543,33 +543,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const habit = habits.find((h) => h.id === habitId);
       if (!habit) return;
       const logId = `${habitId}_${dateKey}`;
-      const existing = logs.find((l) => l.id === logId);
+      let savedLog: HabitLog | null = null;
 
-      const newLog: HabitLog = existing
-        ? {
-            ...existing,
-            ...insights,
-            updatedAt: new Date().toISOString(),
-          }
-        : {
-            id: logId,
-            habitId,
-            date: dateKey,
-            status: 'completed',
-            value: 1,
-            targetSnapshot: habit.targetValue,
-            ...insights,
-            updatedAt: new Date().toISOString(),
-          };
+      setLogs((prev) => {
+        const existing = prev.find((l) => l.id === logId);
+        const newLog: HabitLog = existing
+          ? {
+              ...existing,
+              ...insights,
+              updatedAt: new Date().toISOString(),
+            }
+          : {
+              id: logId,
+              habitId,
+              date: dateKey,
+              status: 'completed',
+              value: 1,
+              targetSnapshot: habit.targetValue,
+              ...insights,
+              updatedAt: new Date().toISOString(),
+            };
+        savedLog = newLog;
+        return existing
+          ? prev.map((l) => (l.id === logId ? newLog : l))
+          : [...prev, newLog];
+      });
 
-      const nextLogs = existing
-        ? logs.map((l) => (l.id === logId ? newLog : l))
-        : [...logs, newLog];
-
-      setLogs(nextLogs);
-      await activeAdapter.saveLog(newLog);
+      if (savedLog) {
+        await activeAdapter.saveLog(savedLog);
+      }
     },
-    [activeAdapter, habits, logs]
+    [activeAdapter, habits]
   );
 
   const saveLibraryItem = useCallback(

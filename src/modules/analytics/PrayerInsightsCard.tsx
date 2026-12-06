@@ -23,7 +23,7 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
             رؤى الصلوات (Insights)
           </h3>
           <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            مؤشر شخصي لمتابعة الأداء في الوقت والجماعة — لا يؤثر على نسبة إنجازك أو السلسلة
+            مؤشر شخصي لمتابعة الأداء في الوقت والجماعة والمنفرد — لا يؤثر على نسبة إنجازك أو السلسلة
           </p>
         </div>
         <span
@@ -43,27 +43,41 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
           <div className="flex items-center justify-between text-xs font-semibold">
             <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
               <Clock className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
-              <span>الصلاة في وقتها</span>
-            </span>
-            <span className="tabular-nums font-bold" style={{ color: 'var(--success)' }}>
-              {insights.onTimeRate !== null ? `${insights.onTimeRate}%` : '—'}
+              <span>التوقيت (في وقتها / بعد الوقت)</span>
             </span>
           </div>
           <div
-            className="h-2 w-full rounded-full overflow-hidden"
+            className="h-2 w-full rounded-full overflow-hidden flex"
             style={{ backgroundColor: 'var(--bg-subtle)' }}
           >
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${insights.onTimeRate ?? 0}%`,
-                backgroundColor: 'var(--success)',
-              }}
-            />
+            {insights.onTimeRate !== null && (
+              <>
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${insights.onTimeRate}%`,
+                    backgroundColor: 'var(--success)',
+                  }}
+                />
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${insights.lateRate ?? 0}%`,
+                    backgroundColor: 'var(--warning)',
+                  }}
+                />
+              </>
+            )}
           </div>
-          <div className="flex items-center justify-between text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-            <span>في وقتها: {insights.onTimeCount}</span>
-            <span>بعد الوقت: {insights.lateCount}</span>
+          <div className="flex items-center justify-between text-[11px] tabular-nums">
+            <span style={{ color: 'var(--success)' }} className="font-semibold">
+              في وقتها: {insights.onTimeCount}
+              {insights.onTimeRate !== null ? ` (${insights.onTimeRate}%)` : ''}
+            </span>
+            <span style={{ color: 'var(--warning)' }} className="font-semibold">
+              بعد الوقت: {insights.lateCount}
+              {insights.lateRate !== null ? ` (${insights.lateRate}%)` : ''}
+            </span>
           </div>
         </div>
 
@@ -75,32 +89,46 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
           <div className="flex items-center justify-between text-xs font-semibold">
             <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
               <Users className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span>الصلاة في جماعة</span>
-            </span>
-            <span className="tabular-nums font-bold" style={{ color: 'var(--accent)' }}>
-              {insights.congregationRate !== null ? `${insights.congregationRate}%` : '—'}
+              <span>الأداء (في جماعة / منفرد)</span>
             </span>
           </div>
           <div
-            className="h-2 w-full rounded-full overflow-hidden"
+            className="h-2 w-full rounded-full overflow-hidden flex"
             style={{ backgroundColor: 'var(--bg-subtle)' }}
           >
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${insights.congregationRate ?? 0}%`,
-                backgroundColor: 'var(--accent)',
-              }}
-            />
+            {insights.congregationRate !== null && (
+              <>
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${insights.congregationRate}%`,
+                    backgroundColor: 'var(--accent)',
+                  }}
+                />
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${insights.soloRate ?? 0}%`,
+                    backgroundColor: '#6366f1',
+                  }}
+                />
+              </>
+            )}
           </div>
-          <div className="flex items-center justify-between text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-            <span>في جماعة: {insights.congregationCount}</span>
-            <span>منفرد: {insights.soloCount}</span>
+          <div className="flex items-center justify-between text-[11px] tabular-nums">
+            <span style={{ color: 'var(--accent)' }} className="font-semibold">
+              في جماعة: {insights.congregationCount}
+              {insights.congregationRate !== null ? ` (${insights.congregationRate}%)` : ''}
+            </span>
+            <span style={{ color: '#6366f1' }} className="font-semibold">
+              منفرد: {insights.soloCount}
+              {insights.soloRate !== null ? ` (${insights.soloRate}%)` : ''}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Per-prayer quick chips */}
+      {/* Per-prayer breakdown showing exact solo & late counts per prayer */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {PRAYER_ORDER.map((key) => {
           const item = insights.perPrayer[key];
@@ -116,8 +144,14 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
               <div className="text-[11px] tabular-nums" style={{ color: 'var(--success)' }}>
                 وقتها: {item.onTime}
               </div>
+              <div className="text-[11px] tabular-nums" style={{ color: 'var(--warning)' }}>
+                بعد الوقت: {item.late}
+              </div>
               <div className="text-[11px] tabular-nums" style={{ color: 'var(--accent)' }}>
                 جماعة: {item.congregation}
+              </div>
+              <div className="text-[11px] tabular-nums font-semibold" style={{ color: '#6366f1' }}>
+                منفرد: {item.solo}
               </div>
             </div>
           );
