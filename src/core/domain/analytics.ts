@@ -117,7 +117,7 @@ export function getDailySummary(
   const weightedCompleted = completedCount + partialCount * 0.5;
   const completionRate =
     actionableDue > 0 ? Math.round((weightedCompleted / actionableDue) * 100) : 0;
-  const remainingCount = unloggedCount + incompleteCount + partialCount;
+  const remainingCount = unloggedCount + partialCount;
 
   return {
     date: dateKey,

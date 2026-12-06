@@ -226,7 +226,7 @@ describe('MY LIFE OS UI Integration Flows', () => {
     // Test "Remaining Only" filter when all tasks are completed
     fireEvent.click(screen.getByText('المتبقية (0)'));
     await waitFor(() => {
-      expect(screen.getByText('أنجزت كل مهام اليوم! 🎉')).toBeInTheDocument();
+      expect(screen.getByText('لا توجد مهام متبقية لليوم 🎉')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText('عرض كل القائمة (1)'));
     await waitFor(() => {
@@ -310,6 +310,13 @@ describe('MY LIFE OS UI Integration Flows', () => {
     await waitFor(() => {
       expect(screen.getByText('غير مكتملة')).toBeInTheDocument();
       expect(screen.queryByText('انتهى وقتها (00:01)')).not.toBeInTheDocument();
+      expect(screen.getByText('المتبقية (0)')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('المتبقية (0)'));
+    await waitFor(() => {
+      expect(screen.queryByText('أذكار الصباح')).not.toBeInTheDocument();
+      expect(screen.getByText('لا توجد مهام متبقية لليوم 🎉')).toBeInTheDocument();
     });
   });
 });

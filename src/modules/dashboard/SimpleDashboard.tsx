@@ -83,7 +83,7 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
     if (listFilter === 'all') return dueHabits;
     return dueHabits.filter((h) => {
       const log = logIndex.get(`${h.id}_${selectedDate}`);
-      return !log || (log.status !== 'completed' && log.status !== 'skipped');
+      return !log || log.status === 'unlogged' || log.status === 'partial';
     });
   }, [dueHabits, listFilter, logIndex, selectedDate]);
 
@@ -395,8 +395,8 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
       ) : displayedHabits.length === 0 ? (
         <EmptyState
           icon={<ListChecks className="w-6 h-6" />}
-          title="أنجزت كل مهام اليوم! 🎉"
-          description="كل العادات والصلوات المستحقة لهذا اليوم مكتملة أو متخطاة."
+          title="لا توجد مهام متبقية لليوم 🎉"
+          description="كل العادات والصلوات لهذا اليوم تم حسمها (مكتملة، متخطاة، أو منتهية)."
           action={
             <button
               type="button"
