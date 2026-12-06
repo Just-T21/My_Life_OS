@@ -6,9 +6,11 @@ import {
   CalendarDays,
   CheckSquare,
   Cloud,
+  CloudOff,
   HardDrive,
   Moon,
   Plus,
+  RefreshCw,
   Settings,
   Sun,
 } from 'lucide-react';
@@ -44,7 +46,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   onQuickAdd,
   children,
 }) => {
-  const { settings, updateSettings, storageMode } = useApp();
+  const { settings, updateSettings, storageMode, isOnline, pendingSyncCount } = useApp();
 
   const toggleTheme = () => {
     void updateSettings({
@@ -118,10 +120,24 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         >
           <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
             {storageMode === 'supabase' ? (
-              <>
-                <Cloud className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
-                <span>مزامنة سحابية</span>
-              </>
+              !isOnline ? (
+                <>
+                  <CloudOff className="w-3.5 h-3.5" style={{ color: 'var(--warning)' }} />
+                  <span>
+                    غير متصل{pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
+                  </span>
+                </>
+              ) : pendingSyncCount > 0 ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent)' }} />
+                  <span>مزامنة ({pendingSyncCount})</span>
+                </>
+              ) : (
+                <>
+                  <Cloud className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
+                  <span>مزامنة سحابية</span>
+                </>
+              )
             ) : (
               <>
                 <HardDrive className="w-3.5 h-3.5" />
@@ -166,6 +182,19 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {storageMode === 'supabase' && (!isOnline || pendingSyncCount > 0) && (
+            <span
+              className="px-2 py-1 rounded-lg text-[10px] font-semibold inline-flex items-center gap-1"
+              style={{
+                backgroundColor: 'var(--warning-soft)',
+                color: 'var(--warning)',
+              }}
+              title="التغييرات محفوظة محليًا وستتم مزامنتها فور عودة الإنترنت"
+            >
+              <CloudOff className="w-3 h-3" />
+              <span>{pendingSyncCount > 0 ? pendingSyncCount : 'أوفلاين'}</span>
+            </span>
+          )}
           <button
             type="button"
             onClick={toggleTheme}

@@ -2,6 +2,7 @@ import { getCairoPrayerTimes, getDuhaWindow } from '../domain/prayerTimes';
 import {
   AccentPalette,
   DashboardWidgetConfig,
+  FontPreference,
   HabitCategory,
   HabitLibraryItem,
   HabitType,
@@ -61,6 +62,24 @@ export const ACCENT_PALETTES: Record<
   rose: { label: 'وردي هادئ', primary: '#e11d48', soft: '#ffe4e6' },
 };
 
+export const FONT_OPTIONS: Record<
+  FontPreference,
+  { label: string; description: string }
+> = {
+  ibm: {
+    label: 'IBM Plex Sans Arabic',
+    description: 'واضح ومتوازن (الافتراضي)',
+  },
+  cairo: {
+    label: 'Cairo',
+    description: 'عصري وجريء في العناوين',
+  },
+  tajawal: {
+    label: 'Tajawal',
+    description: 'ناعم ومريح للقراءة الطويلة',
+  },
+};
+
 export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetConfig[] = [
   { id: 'summary', label: 'ملخص اليوم ونسبة الإنجاز', visible: true, order: 0 },
   { id: 'streaks', label: 'ملخص سلاسل الإنجاز', visible: true, order: 1 },
@@ -76,6 +95,7 @@ export function createDefaultSettings(): UserSettings {
     userName: '',
     theme: 'light',
     accentColor: 'teal',
+    fontFamily: 'ibm',
     dashboardMode: 'simple',
     sortMode: 'manual',
     weekStartsOn: 6,

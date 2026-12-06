@@ -164,15 +164,8 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.queryByText('حفظ التعديلات')).not.toBeInTheDocument();
     });
 
-    // Switch to Detailed Dashboard & back
-    fireEvent.click(screen.getByText('الوضع التفصيلي'));
-    await waitFor(() => {
-      expect(screen.getByText('الأداء الأسبوعي (آخر 7 أيام)')).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByText('الوضع البسيط'));
-    await waitFor(() => {
-      expect(screen.getByText('مذاكرة برمجة 30 دقيقة')).toBeInTheDocument();
-    });
+    // Dashboard stays cleanly focused on Today (no redundant Detailed toggle)
+    expect(screen.queryByText('الوضع التفصيلي')).not.toBeInTheDocument();
 
     // Simulate closing and reopening the app (remount) -> data persists!
     unmount();
@@ -243,9 +236,11 @@ describe('MY LIFE OS UI Integration Flows', () => {
     await waitFor(() => {
       expect(screen.getByText('كيف تُحسب نسبة الالتزام بعدالة؟')).toBeInTheDocument();
       expect(screen.getByText('رؤى الصلوات (Insights)')).toBeInTheDocument();
+      expect(screen.getByText('مقارنة الأسبوع الحالي بالسابق')).toBeInTheDocument();
+      expect(screen.getByText('أفضل العادات التزامًا')).toBeInTheDocument();
     });
 
-    // Navigate to Settings and toggle Dark theme
+    // Navigate to Settings, toggle Dark theme, and switch Arabic Font
     fireEvent.click(screen.getAllByText('الإعدادات')[0]);
     await waitFor(() => {
       expect(screen.getByText('الإعدادات والتخصيص')).toBeInTheDocument();
@@ -253,6 +248,10 @@ describe('MY LIFE OS UI Integration Flows', () => {
     fireEvent.click(screen.getByText('داكن'));
     await waitFor(() => {
       expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    });
+    fireEvent.click(screen.getByText('Cairo'));
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-font')).toBe('cairo');
     });
   });
 

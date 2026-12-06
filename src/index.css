@@ -81,6 +81,19 @@
   --accent-fg: #ffffff;
 }
 
+:root,
+[data-font="ibm"] {
+  --font-app: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+}
+
+[data-font="cairo"] {
+  --font-app: 'Cairo', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+}
+
+[data-font="tajawal"] {
+  --font-app: 'Tajawal', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -91,7 +104,7 @@ body {
   padding: 0;
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+  font-family: var(--font-app);
   -webkit-font-smoothing: antialiased;
   transition: background-color 0.2s ease, color 0.2s ease;
 }

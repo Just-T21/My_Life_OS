@@ -24,6 +24,8 @@ import {
   createLocalStorageAdapter,
   createSupabaseAdapterIfConfigured,
 } from '../storage/factory';
+import { IndexedDbStorageAdapter } from '../storage/indexedDb';
+import { OfflineFirstCloudAdapter } from '../storage/offlineFirstCloud';
 import { SupabaseStorageAdapter } from '../storage/supabase';
 import {
   AchievementUnlock,
@@ -55,6 +57,8 @@ interface AppContextValue {
   error: string | null;
   storageMode: 'local' | 'supabase';
   cloudAuth: CloudAuthState;
+  isOnline: boolean;
+  pendingSyncCount: number;
   guestMode: boolean;
   enterGuestMode: () => void;
   exitGuestMode: () => void;
@@ -134,9 +138,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const supabaseAdapterRef = useRef<SupabaseStorageAdapter | null>(
     createSupabaseAdapterIfConfigured()
   );
+  const offlineCloudAdapterRef = useRef<OfflineFirstCloudAdapter | null>(null);
 
   const [activeAdapter, setActiveAdapter] = useState<StorageAdapter>(
     localAdapterRef.current
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+
+  const getOrCreateCloudAdapter = useCallback(
+    (supa: SupabaseStorageAdapter): StorageAdapter => {
+      if (localAdapterRef.current instanceof IndexedDbStorageAdapter) {
+        if (!offlineCloudAdapterRef.current) {
+          offlineCloudAdapterRef.current = new OfflineFirstCloudAdapter(
+            localAdapterRef.current,
+            supa,
+            (count) => setPendingSyncCount(count)
+          );
+        }
+        return offlineCloudAdapterRef.current;
+      }
+      return supa;
+    },
+    []
   );
   const [cloudAuth, setCloudAuth] = useState<CloudAuthState>({
     configured: Boolean(supabaseAdapterRef.current),
@@ -175,11 +201,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [dismissToast]
   );
 
-  // Sync theme & accent attributes on <html>
+  // Sync theme, accent, font & direction attributes on <html>
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', settings.theme);
     root.setAttribute('data-accent', settings.accentColor);
+    root.setAttribute('data-font', settings.fontFamily ?? 'ibm');
     root.setAttribute('dir', settings.language === 'ar' ? 'rtl' : 'ltr');
     root.setAttribute('lang', settings.language);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -189,7 +216,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings.theme === 'dark' ? '#0b1220' : '#f8fafc'
       );
     }
-  }, [settings.theme, settings.accentColor, settings.language]);
+  }, [settings.theme, settings.accentColor, settings.fontFamily, settings.language]);
+
+  // Track online/offline connectivity and flush outbox automatically on reconnect
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      const offlineCloud = offlineCloudAdapterRef.current;
+      if (offlineCloud && cloudAuth.connected) {
+        void offlineCloud.flushOutbox().then(({ flushed }) => {
+          if (flushed > 0) {
+            notify(`تمت مزامنة ${flushed} تغييرات مع السحابة تلقائيًا`);
+          }
+          return offlineCloud.loadAll().then((snapshot) => {
+            setHabits(snapshot.habits);
+            setLogs(snapshot.logs);
+            setLibrary(snapshot.library);
+            setSettings(snapshot.settings);
+            setAchievements(snapshot.achievements);
+          });
+        }).catch(() => {});
+      }
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [cloudAuth.connected, notify]);
 
   const hydrateFromAdapter = useCallback(async (adapter: StorageAdapter) => {
     setLoading(true);
@@ -217,14 +274,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           const { data } = await supa.getClient().auth.getSession();
           if (mounted && data.session?.user) {
-            const snapshot = await supa.loadAll();
+            const cloudAdapter = getOrCreateCloudAdapter(supa);
+            const snapshot = await cloudAdapter.loadAll();
             if (!mounted) return;
             setCloudAuth({
               configured: true,
               email: data.session.user.email ?? null,
               connected: true,
             });
-            setActiveAdapter(supa);
+            setActiveAdapter(cloudAdapter);
             setHabits(snapshot.habits);
             setLogs(snapshot.logs);
             setLibrary(snapshot.library);
@@ -252,7 +310,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       mounted = false;
     };
-  }, [hydrateFromAdapter, notify]);
+  }, [getOrCreateCloudAdapter, hydrateFromAdapter, notify]);
 
   const syncAchievementsAfterChange = useCallback(
     async (
@@ -706,18 +764,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const hydrateCloudOrMigrateLocal = useCallback(
     async (supa: SupabaseStorageAdapter) => {
-      const cloudSnapshot = await supa.loadAll();
+      const cloudAdapter = getOrCreateCloudAdapter(supa);
+      const cloudSnapshot = await cloudAdapter.loadAll();
       if (cloudSnapshot.habits.length === 0 && cloudSnapshot.logs.length === 0) {
         const localBackup = await localAdapterRef.current.exportBackup();
         if (localBackup.habits.length > 0 || localBackup.logs.length > 0) {
-          const migrated = await supa.importBackup(localBackup);
+          const migrated = await cloudAdapter.importBackup(localBackup);
           setHabits(migrated.habits);
           setLogs(migrated.logs);
           setLibrary(migrated.library);
           setSettings(migrated.settings);
           setAchievements(migrated.achievements);
           notify('تم رفع بياناتك المحلية إلى السحابة تلقائيًا');
-          return;
+          return cloudAdapter;
         }
       }
       setHabits(cloudSnapshot.habits);
@@ -725,8 +784,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLibrary(cloudSnapshot.library);
       setSettings(cloudSnapshot.settings);
       setAchievements(cloudSnapshot.achievements);
+      return cloudAdapter;
     },
-    [notify]
+    [getOrCreateCloudAdapter, notify]
   );
 
   // Auto-refresh on tab focus + live Supabase Realtime subscription
@@ -804,13 +864,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .auth.signInWithPassword({ email, password });
       if (authErr) throw authErr;
       try {
-        await hydrateCloudOrMigrateLocal(supa);
+        const cloudAdapter = await hydrateCloudOrMigrateLocal(supa);
         setCloudAuth({
           configured: true,
           email: data.user?.email ?? email,
           connected: true,
         });
-        setActiveAdapter(supa);
+        setActiveAdapter(cloudAdapter);
         notify('تم الاتصال بالمزامنة السحابية بنجاح');
       } catch (err) {
         setCloudAuth({ configured: true, email: null, connected: false });
@@ -832,13 +892,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (authErr) throw authErr;
       if (data.session?.user) {
         try {
-          await hydrateCloudOrMigrateLocal(supa);
+          const cloudAdapter = await hydrateCloudOrMigrateLocal(supa);
           setCloudAuth({
             configured: true,
             email: data.session.user.email ?? email,
             connected: true,
           });
-          setActiveAdapter(supa);
+          setActiveAdapter(cloudAdapter);
           notify('تم إنشاء الحساب وتفعيل المزامنة السحابية بنجاح');
           return;
         } catch (err) {
@@ -890,22 +950,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const syncCloudNow = useCallback(async () => {
     const supa = supabaseAdapterRef.current;
     if (!supa || !cloudAuth.connected) return;
-    await hydrateFromAdapter(supa);
+    const cloudAdapter = getOrCreateCloudAdapter(supa);
+    await hydrateFromAdapter(cloudAdapter);
     notify('تمت المزامنة مع السحابة بنجاح');
-  }, [cloudAuth.connected, hydrateFromAdapter, notify]);
+  }, [cloudAuth.connected, getOrCreateCloudAdapter, hydrateFromAdapter, notify]);
 
   const uploadLocalToCloud = useCallback(async () => {
     const supa = supabaseAdapterRef.current;
     if (!supa || !cloudAuth.connected) return;
+    const cloudAdapter = getOrCreateCloudAdapter(supa);
     const localBackup = await localAdapterRef.current.exportBackup();
-    const migrated = await supa.importBackup(localBackup);
+    const migrated = await cloudAdapter.importBackup(localBackup);
     setHabits(migrated.habits);
     setLogs(migrated.logs);
     setLibrary(migrated.library);
     setSettings(migrated.settings);
     setAchievements(migrated.achievements);
     notify('تم رفع البيانات المحلية إلى السحابة');
-  }, [cloudAuth.connected, notify]);
+  }, [cloudAuth.connected, getOrCreateCloudAdapter, notify]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -913,6 +975,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       error,
       storageMode: activeAdapter.mode,
       cloudAuth,
+      isOnline,
+      pendingSyncCount,
       guestMode,
       enterGuestMode,
       exitGuestMode,
@@ -963,10 +1027,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       guestMode,
       habits,
       importBackup,
+      isOnline,
       library,
       loading,
       logs,
       notify,
+      pendingSyncCount,
       reorderHabits,
       resetLibraryDefaults,
       saveLibraryItem,

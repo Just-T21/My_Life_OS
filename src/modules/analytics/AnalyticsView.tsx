@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Flame, Info, Sparkles, Trophy } from 'lucide-react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Flame,
+  Info,
+  Sparkles,
+  TrendingUp,
+  Trophy,
+} from 'lucide-react';
 import {
   buildLogIndex,
   computeHabitAnalytics,
@@ -23,6 +31,11 @@ export const AnalyticsView: React.FC = () => {
     [habits, logs, today]
   );
 
+  const habitMap = useMemo(
+    () => new Map(habits.map((h) => [h.id, h])),
+    [habits]
+  );
+
   const perHabitStats = useMemo(() => {
     const start = addDays(today, -(rangeDays - 1));
     return habits.map((habit) => ({
@@ -36,6 +49,26 @@ export const AnalyticsView: React.FC = () => {
     return computePrayerInsights(habits, logs, start, today);
   }, [habits, logs, rangeDays, today]);
 
+  const renderDeltaBadge = (delta: number) => {
+    const positive = delta >= 0;
+    return (
+      <span
+        className="inline-flex items-center gap-0.5 text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
+        style={{
+          backgroundColor: positive ? 'var(--success-soft)' : 'var(--warning-soft)',
+          color: positive ? 'var(--success)' : 'var(--warning)',
+        }}
+      >
+        {positive ? (
+          <ArrowUpRight className="w-3.5 h-3.5" />
+        ) : (
+          <ArrowDownRight className="w-3.5 h-3.5" />
+        )}
+        {positive ? `+${delta}%` : `${delta}%`}
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -44,7 +77,7 @@ export const AnalyticsView: React.FC = () => {
             الإحصائيات والتحليلات
           </h1>
           <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            متابعة موضوعية لالتزامك بالأيام المطلوبة فقط دون أي عقاب على أيام الراحة
+            تحليلات أسبوعية وشهرية ومقارنات الفترات بناءً على الأيام المستحقة فقط
           </p>
         </div>
 
@@ -91,7 +124,7 @@ export const AnalyticsView: React.FC = () => {
               <div style={{ color: 'var(--text-muted)' }}>أعلى عادة التزامًا</div>
               <div className="text-sm font-bold mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
                 {overall.topHabits[0]
-                  ? `${habits.find((h) => h.id === overall.topHabits[0].habitId)?.title ?? '—'} (${overall.topHabits[0].adherenceRate}%)`
+                  ? `${habitMap.get(overall.topHabits[0].habitId)?.title ?? '—'} (${overall.topHabits[0].adherenceRate}%)`
                   : 'لا توجد بيانات كافية بعد'}
               </div>
             </div>
@@ -101,6 +134,152 @@ export const AnalyticsView: React.FC = () => {
                 {overall.bestCurrentStreak} يوم نشط • {overall.bestLongestStreak} أطول سلسلة
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="card-surface p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+              الأداء الأسبوعي (آخر 7 أيام)
+            </h2>
+            <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {overall.weeklyComparison.currentRate}% التزام
+            </span>
+          </div>
+          <WeeklyBarChart data={overall.weeklySeries} />
+        </div>
+
+        <div className="card-surface p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+              مسار الالتزام الشهري (آخر 30 يومًا)
+            </h2>
+            <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {overall.monthlyComparison.currentRate}% التزام
+            </span>
+          </div>
+          <MonthlyTrendChart data={overall.monthlySeries} />
+        </div>
+      </div>
+
+      {/* Period Comparisons */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="card-surface p-4 sm:p-5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+              <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              مقارنة الأسبوع الحالي بالسابق
+            </span>
+            {renderDeltaBadge(overall.weeklyComparison.deltaPercentagePoints)}
+          </div>
+          <div className="flex items-baseline gap-4 pt-1 tabular-nums">
+            <div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>هذا الأسبوع</div>
+              <div className="text-xl font-bold">{overall.weeklyComparison.currentRate}%</div>
+            </div>
+            <div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>الأسبوع الماضي</div>
+              <div className="text-xl font-bold opacity-75">{overall.weeklyComparison.previousRate}%</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="card-surface p-4 sm:p-5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+              <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              مقارنة آخر 30 يومًا بالـ 30 السابقة
+            </span>
+            {renderDeltaBadge(overall.monthlyComparison.deltaPercentagePoints)}
+          </div>
+          <div className="flex items-baseline gap-4 pt-1 tabular-nums">
+            <div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>الفترة الحالية</div>
+              <div className="text-xl font-bold">{overall.monthlyComparison.currentRate}%</div>
+            </div>
+            <div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>الفترة السابقة</div>
+              <div className="text-xl font-bold opacity-75">{overall.monthlyComparison.previousRate}%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Prayer Insights (On-time & Congregation, non-scoring) */}
+      <PrayerInsightsCard insights={prayerInsights} />
+
+      {/* Top & Lowest Committed Habits */}
+      {habits.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="card-surface p-4 sm:p-5 space-y-3">
+            <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+              أفضل العادات التزامًا
+            </h3>
+            {overall.topHabits.length === 0 ? (
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                سجّل عاداتك لبضعة أيام لتظهر هنا أعلى العادات التزامًا.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {overall.topHabits.map((stat) => {
+                  const h = habitMap.get(stat.habitId);
+                  if (!h) return null;
+                  return (
+                    <div key={stat.habitId} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: `${h.color}1a`, color: h.color }}
+                        >
+                          <HabitIcon name={h.icon} className="w-4 h-4" />
+                        </div>
+                        <span className="text-sm font-medium truncate">{h.title}</span>
+                      </div>
+                      <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--success)' }}>
+                        {stat.adherenceRate}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="card-surface p-4 sm:p-5 space-y-3">
+            <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+              عادات تحتاج اهتمامًا أهدأ
+            </h3>
+            {overall.lowestHabits.length === 0 ? (
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                لا توجد بيانات كافية بعد.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {overall.lowestHabits.map((stat) => {
+                  const h = habitMap.get(stat.habitId);
+                  if (!h) return null;
+                  return (
+                    <div key={stat.habitId} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: `${h.color}1a`, color: h.color }}
+                        >
+                          <HabitIcon name={h.icon} className="w-4 h-4" />
+                        </div>
+                        <span className="text-sm font-medium truncate">{h.title}</span>
+                      </div>
+                      <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--warning)' }}>
+                        {stat.adherenceRate}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -121,26 +300,6 @@ export const AnalyticsView: React.FC = () => {
           </p>
         </div>
       </div>
-
-      {/* Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="card-surface p-4 sm:p-5">
-          <h2 className="text-sm font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
-            الأداء الأسبوعي (آخر 7 أيام)
-          </h2>
-          <WeeklyBarChart data={overall.weeklySeries} />
-        </div>
-
-        <div className="card-surface p-4 sm:p-5">
-          <h2 className="text-sm font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
-            مسار الالتزام الشهري (آخر 30 يومًا)
-          </h2>
-          <MonthlyTrendChart data={overall.monthlySeries} />
-        </div>
-      </div>
-
-      {/* Prayer Insights (On-time & Congregation, non-scoring) */}
-      <PrayerInsightsCard insights={prayerInsights} />
 
       {/* Per-Habit Detailed Breakdown */}
       <div className="space-y-3">

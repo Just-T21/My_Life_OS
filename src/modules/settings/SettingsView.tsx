@@ -10,10 +10,15 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ACCENT_PALETTES } from '../../core/constants/defaults';
+import { ACCENT_PALETTES, FONT_OPTIONS } from '../../core/constants/defaults';
 import { PRAYER_CITIES } from '../../core/domain/prayerTimes';
 import { useApp } from '../../core/state/AppContext';
-import { AccentPalette, BackupPayload, PrayerCityId } from '../../core/types/domain';
+import {
+  AccentPalette,
+  BackupPayload,
+  FontPreference,
+  PrayerCityId,
+} from '../../core/types/domain';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -24,6 +29,8 @@ export const SettingsView: React.FC = () => {
     clearAllData,
     cloudAuth,
     storageMode,
+    isOnline,
+    pendingSyncCount,
     signInCloud,
     signUpCloud,
     signOutCloud,
@@ -69,13 +76,6 @@ export const SettingsView: React.FC = () => {
     } finally {
       e.target.value = '';
     }
-  };
-
-  const toggleWidgetVisibility = (id: string) => {
-    const next = settings.dashboardWidgets.map((w) =>
-      w.id === id ? { ...w, visible: !w.visible } : w
-    );
-    void updateSettings({ dashboardWidgets: next });
   };
 
   const handleCloudAction = async (mode: 'signin' | 'signup') => {
@@ -248,30 +248,36 @@ export const SettingsView: React.FC = () => {
             })}
           </div>
         </div>
-      </div>
 
-      {/* Dashboard Customization */}
-      <div className="card-surface p-4 sm:p-5 space-y-3">
-        <h2 className="text-sm font-bold">تخصيص لوحة التحكم التفصيلية</h2>
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          تحكم في العناصر الظاهرة داخل الوضع التفصيلي مع بقاء الوضع البسيط افتراضيًا.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {settings.dashboardWidgets.map((w) => (
-            <label
-              key={w.id}
-              className="flex items-center justify-between p-2.5 rounded-xl border cursor-pointer"
-              style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
-            >
-              <span className="text-xs font-medium">{w.label}</span>
-              <input
-                type="checkbox"
-                checked={w.visible}
-                onChange={() => toggleWidgetVisibility(w.id)}
-                className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
-              />
-            </label>
-          ))}
+        {/* Arabic Font Selector */}
+        <div className="space-y-2 pt-1">
+          <span className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
+            نوع الخط العربي
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {(Object.keys(FONT_OPTIONS) as FontPreference[]).map((fKey) => {
+              const font = FONT_OPTIONS[fKey];
+              const active = (settings.fontFamily ?? 'ibm') === fKey;
+              return (
+                <button
+                  key={fKey}
+                  type="button"
+                  onClick={() => void updateSettings({ fontFamily: fKey })}
+                  className="p-2.5 rounded-xl text-right border cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-app)',
+                    borderColor: active ? 'var(--accent)' : 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <div className="text-xs font-bold">{font.label}</div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    {font.description}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -353,7 +359,11 @@ export const SettingsView: React.FC = () => {
           cloudAuth.connected ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                بياناتك متزامنة تلقائيًا عبر حسابك السحابي بين الكمبيوتر والموبايل.
+                {!isOnline
+                  ? `أنت غير متصل بالإنترنت حاليًا — أي تعديلات تُحفظ محليًا${pendingSyncCount > 0 ? ` (${pendingSyncCount} في الانتظار)` : ''} وستُرفع تلقائيًا عند عودة الإنترنت.`
+                  : pendingSyncCount > 0
+                    ? `يوجد ${pendingSyncCount} تغييرات بانتظار المزامنة مع السحابة.`
+                    : 'بياناتك متزامنة تلقائيًا عبر حسابك السحابي وتعمل حتى بدون إنترنت.'}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button

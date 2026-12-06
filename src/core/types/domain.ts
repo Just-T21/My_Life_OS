@@ -32,6 +32,7 @@ export type HabitCategory =
 
 export type ThemeMode = 'light' | 'dark';
 export type AccentPalette = 'teal' | 'indigo' | 'emerald' | 'amber' | 'rose';
+export type FontPreference = 'ibm' | 'cairo' | 'tajawal';
 export type DashboardMode = 'simple' | 'detailed';
 export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
@@ -138,6 +139,7 @@ export interface UserSettings {
   userName: string;
   theme: ThemeMode;
   accentColor: AccentPalette;
+  fontFamily?: FontPreference;
   dashboardMode: DashboardMode;
   sortMode: SortMode;
   /** 6 = Saturday, 0 = Sunday, 1 = Monday */

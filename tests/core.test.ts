@@ -26,6 +26,8 @@ import {
   isHabitWindowExpired,
   resolveHabitTimeForDate,
 } from '../src/core/domain/prayerTimes';
+import { OfflineFirstCloudAdapter } from '../src/core/storage/offlineFirstCloud';
+import { SyncMutation } from '../src/core/storage/indexedDb';
 import { Habit, HabitLog } from '../src/core/types/domain';
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
@@ -393,5 +395,101 @@ describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
     expect(
       isHabitWindowExpired(duhaHabit, '2026-12-06', 'cairo', afterDuha).expired
     ).toBe(true);
+  });
+});
+
+describe('Offline-First Cloud Sync Queue', () => {
+  it('saves locally when cloud fails with network error, queues mutation, and flushes on reconnect', async () => {
+    const localHabits = new Map<string, Habit>();
+    const localLogs = new Map<string, HabitLog>();
+    const outbox: SyncMutation[] = [];
+    const cloudLogs = new Map<string, HabitLog>();
+    let cloudOnline = false;
+
+    const fakeLocal = {
+      mode: 'local' as const,
+      getOutbox: async () => [...outbox],
+      enqueueOutbox: async (m: SyncMutation) => {
+        outbox.push(m);
+        return outbox.length;
+      },
+      removeOutboxItem: async (id: string) => {
+        const idx = outbox.findIndex((x) => x.id === id);
+        if (idx >= 0) outbox.splice(idx, 1);
+        return outbox.length;
+      },
+      clearOutbox: async () => {
+        outbox.length = 0;
+      },
+      cacheSnapshot: async () => {},
+      loadAll: async () => ({
+        habits: [...localHabits.values()],
+        logs: [...localLogs.values()],
+        library: [],
+        settings: {} as never,
+        achievements: [],
+      }),
+      saveHabit: async (h: Habit) => {
+        localHabits.set(h.id, h);
+      },
+      saveHabitsBulk: async () => {},
+      deleteHabit: async () => {},
+      saveLog: async (l: HabitLog) => {
+        localLogs.set(l.id, l);
+      },
+      deleteLog: async () => {},
+      saveLibraryItem: async () => {},
+      deleteLibraryItem: async () => {},
+      replaceLibrary: async () => {},
+      saveSettings: async () => {},
+      saveAchievements: async () => {},
+      exportBackup: async () => ({} as never),
+      importBackup: async () => ({} as never),
+      clearAll: async () => ({} as never),
+    };
+
+    const fakeCloud = {
+      mode: 'supabase' as const,
+      loadAll: async () => {
+        if (!cloudOnline) throw new Error('Failed to fetch');
+        return {
+          habits: [...localHabits.values()],
+          logs: [...cloudLogs.values()],
+          library: [],
+          settings: {} as never,
+          achievements: [],
+        };
+      },
+      saveLog: async (l: HabitLog) => {
+        if (!cloudOnline) throw new Error('Failed to fetch');
+        cloudLogs.set(l.id, l);
+      },
+    };
+
+    let pendingCount = 0;
+    const adapter = new OfflineFirstCloudAdapter(
+      fakeLocal as never,
+      fakeCloud as never,
+      (c) => {
+        pendingCount = c;
+      }
+    );
+
+    const log = makeLog({ habitId: 'h1', date: '2026-12-06', status: 'completed' });
+    await adapter.saveLog(log);
+
+    // Saved locally immediately & queued in outbox while offline
+    expect(localLogs.get(log.id)).toEqual(log);
+    expect(outbox.length).toBe(1);
+    expect(pendingCount).toBe(1);
+    expect(cloudLogs.size).toBe(0);
+
+    // Internet returns -> flushOutbox syncs to cloud and empties queue
+    cloudOnline = true;
+    const res = await adapter.flushOutbox();
+    expect(res.flushed).toBe(1);
+    expect(res.remaining).toBe(0);
+    expect(pendingCount).toBe(0);
+    expect(cloudLogs.get(log.id)).toEqual(log);
   });
 });

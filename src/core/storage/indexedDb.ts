@@ -14,7 +14,7 @@ import {
 import { AppDataSnapshot, StorageAdapter } from './adapter';
 
 const DB_NAME = 'my-life-os-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = {
   habits: 'habits',
@@ -23,7 +23,20 @@ const STORES = {
   settings: 'settings',
   achievements: 'achievements',
   meta: 'meta',
+  outbox: 'sync_outbox',
 } as const;
+
+export type SyncMutation =
+  | { id: string; op: 'saveHabit'; payload: Habit }
+  | { id: string; op: 'saveHabitsBulk'; payload: Habit[] }
+  | { id: string; op: 'deleteHabit'; habitId: string }
+  | { id: string; op: 'saveLog'; payload: HabitLog }
+  | { id: string; op: 'deleteLog'; logId: string }
+  | { id: string; op: 'saveLibraryItem'; payload: HabitLibraryItem }
+  | { id: string; op: 'deleteLibraryItem'; itemId: string }
+  | { id: string; op: 'replaceLibrary'; payload: HabitLibraryItem[] }
+  | { id: string; op: 'saveSettings'; payload: UserSettings }
+  | { id: string; op: 'saveAchievements'; payload: AchievementUnlock[] };
 
 type StoreName = (typeof STORES)[keyof typeof STORES];
 
@@ -55,10 +68,59 @@ export class IndexedDbStorageAdapter implements StorageAdapter {
           if (!db.objectStoreNames.contains(STORES.meta)) {
             db.createObjectStore(STORES.meta, { keyPath: 'key' });
           }
+          if (!db.objectStoreNames.contains(STORES.outbox)) {
+            db.createObjectStore(STORES.outbox, { keyPath: 'id' });
+          }
         },
       });
     }
     return this.dbPromise;
+  }
+
+  async getOutbox(): Promise<SyncMutation[]> {
+    const db = await this.getDb();
+    const items = (await db.getAll(STORES.outbox)) as SyncMutation[];
+    return items.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async enqueueOutbox(mutation: SyncMutation): Promise<number> {
+    const db = await this.getDb();
+    await db.put(STORES.outbox, mutation);
+    return db.count(STORES.outbox);
+  }
+
+  async removeOutboxItem(id: string): Promise<number> {
+    const db = await this.getDb();
+    await db.delete(STORES.outbox, id);
+    return db.count(STORES.outbox);
+  }
+
+  async clearOutbox(): Promise<void> {
+    const db = await this.getDb();
+    await db.clear(STORES.outbox);
+  }
+
+  async cacheSnapshot(snapshot: AppDataSnapshot): Promise<void> {
+    const db = await this.getDb();
+    const storeNames: StoreName[] = [
+      STORES.habits,
+      STORES.logs,
+      STORES.library,
+      STORES.settings,
+      STORES.achievements,
+      STORES.meta,
+    ];
+    const tx = db.transaction(storeNames, 'readwrite');
+    for (const name of storeNames) {
+      await tx.objectStore(name).clear();
+    }
+    for (const h of snapshot.habits) await tx.objectStore(STORES.habits).put(h);
+    for (const l of snapshot.logs) await tx.objectStore(STORES.logs).put(l);
+    for (const item of snapshot.library) await tx.objectStore(STORES.library).put(item);
+    await tx.objectStore(STORES.settings).put(snapshot.settings);
+    for (const a of snapshot.achievements) await tx.objectStore(STORES.achievements).put(a);
+    await tx.objectStore(STORES.meta).put({ key: 'library_seeded', value: true });
+    await tx.done;
   }
 
   async loadAll(): Promise<AppDataSnapshot> {
