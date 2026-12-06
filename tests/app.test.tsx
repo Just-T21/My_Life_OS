@@ -123,20 +123,21 @@ describe('MY LIFE OS UI Integration Flows', () => {
     // Open Add Habit modal
     fireEvent.click(screen.getAllByText('إضافة عادة أو مهمة')[0]);
 
-    // Fill duration habit (30 minutes study)
+    // Fill duration habit via smart classification ("مذاكرة برمجة 30 دقيقة")
     const nameInput = screen.getByPlaceholderText(
-      'مثال: صلاة الفجر، قراءة صفحتين، مذاكرة 10 دقائق...'
+      'مثال: صلاة الفجر، مذاكرة 20 دقيقة، قراءة 5 صفحات...'
     );
-    fireEvent.change(nameInput, { target: { value: 'مذاكرة برمجة' } });
-    fireEvent.click(screen.getByText('مدة زمنية'));
-    const targetInput = screen.getByDisplayValue('10');
-    fireEvent.change(targetInput, { target: { value: '30' } });
+    fireEvent.change(nameInput, { target: { value: 'مذاكرة برمجة 30 دقيقة' } });
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('30')).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByText('إضافة للقائمة'));
 
     // Appears in today's list with 0 / 30 دقيقة
     await waitFor(() => {
-      expect(screen.getByText('مذاكرة برمجة')).toBeInTheDocument();
+      expect(screen.getByText('مذاكرة برمجة 30 دقيقة')).toBeInTheDocument();
       expect(screen.getByText('0 / 30 دقيقة')).toBeInTheDocument();
     });
 
@@ -147,13 +148,13 @@ describe('MY LIFE OS UI Integration Flows', () => {
     });
 
     // Quick check-in (1-click checkbox completes it -> 100%)
-    fireEvent.click(screen.getByLabelText('تسجيل مذاكرة برمجة'));
+    fireEvent.click(screen.getByLabelText('تسجيل مذاكرة برمجة 30 دقيقة'));
     await waitFor(() => {
       expect(screen.getByText('100%')).toBeInTheDocument();
     });
 
     // Edit habit goal from 30 -> 10 minutes via row options menu
-    fireEvent.click(screen.getByLabelText('خيارات مذاكرة برمجة'));
+    fireEvent.click(screen.getByLabelText('خيارات مذاكرة برمجة 30 دقيقة'));
     fireEvent.click(screen.getByText('تعديل العادة / الهدف'));
     const editTargetInput = screen.getByDisplayValue('30');
     fireEvent.change(editTargetInput, { target: { value: '10' } });
@@ -170,14 +171,14 @@ describe('MY LIFE OS UI Integration Flows', () => {
     });
     fireEvent.click(screen.getByText('الوضع البسيط'));
     await waitFor(() => {
-      expect(screen.getByText('مذاكرة برمجة')).toBeInTheDocument();
+      expect(screen.getByText('مذاكرة برمجة 30 دقيقة')).toBeInTheDocument();
     });
 
     // Simulate closing and reopening the app (remount) -> data persists!
     unmount();
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByText('مذاكرة برمجة')).toBeInTheDocument();
+      expect(screen.getByText('مذاكرة برمجة 30 دقيقة')).toBeInTheDocument();
       expect(screen.getByText('100%')).toBeInTheDocument();
     });
   });
@@ -205,11 +206,19 @@ describe('MY LIFE OS UI Integration Flows', () => {
     });
     fireEvent.click(screen.getByText('إضافة للقائمة'));
 
-    // Go back to Dashboard -> صلاة الفجر is there
+    // Go back to Dashboard -> صلاة الفجر is there, check it off and record prayer insights
     fireEvent.click(screen.getAllByText('اليوم')[0]);
     await waitFor(() => {
       expect(screen.getByText('صلاة الفجر')).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getByLabelText('تسجيل صلاة الفجر'));
+    await waitFor(() => {
+      expect(screen.getByText('في وقتها')).toBeInTheDocument();
+      expect(screen.getByText('في جماعة')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('بعد الوقت'));
+    fireEvent.click(screen.getByText('في جماعة'));
 
     // Navigate to Calendar & Analytics
     fireEvent.click(screen.getAllByText('التقويم')[0]);
@@ -220,6 +229,7 @@ describe('MY LIFE OS UI Integration Flows', () => {
     fireEvent.click(screen.getAllByText('التحليلات')[0]);
     await waitFor(() => {
       expect(screen.getByText('كيف تُحسب نسبة الالتزام بعدالة؟')).toBeInTheDocument();
+      expect(screen.getByText('رؤى الصلوات (Insights)')).toBeInTheDocument();
     });
 
     // Navigate to Settings and toggle Dark theme

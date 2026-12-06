@@ -6,14 +6,18 @@ import {
   Flame,
   TrendingUp,
 } from 'lucide-react';
-import { computeOverallAnalytics } from '../../core/domain/analytics';
-import { getTodayKey } from '../../core/domain/date';
+import {
+  computeOverallAnalytics,
+  computePrayerInsights,
+} from '../../core/domain/analytics';
+import { addDays, getTodayKey } from '../../core/domain/date';
 import { useApp } from '../../core/state/AppContext';
 import { HabitIcon } from '../../shared/components/IconResolver';
 import {
   MonthlyTrendChart,
   WeeklyBarChart,
 } from '../analytics/AnalyticsCharts';
+import { PrayerInsightsCard } from '../analytics/PrayerInsightsCard';
 
 export const DetailedDashboard: React.FC = () => {
   const { habits, logs, settings } = useApp();
@@ -21,6 +25,11 @@ export const DetailedDashboard: React.FC = () => {
 
   const analytics = useMemo(
     () => computeOverallAnalytics(habits, logs, today),
+    [habits, logs, today]
+  );
+
+  const prayerInsights = useMemo(
+    () => computePrayerInsights(habits, logs, addDays(today, -29), today),
     [habits, logs, today]
   );
 
@@ -144,6 +153,9 @@ export const DetailedDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Prayer Insights */}
+      <PrayerInsightsCard insights={prayerInsights} />
 
       {/* Period Comparisons */}
       {visibleWidgets.period_comparison && (

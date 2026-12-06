@@ -54,6 +54,7 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
     updateSettings,
     toggleQuickCheckIn,
     stepHabitValue,
+    updatePrayerInsights,
     checkInHabit,
     togglePauseHabit,
     deleteHabit,
@@ -356,6 +357,9 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
                 canMoveDown={index < dueHabits.length - 1}
                 onToggleQuick={() => void toggleQuickCheckIn(habit.id, selectedDate)}
                 onStepValue={(delta) => void stepHabitValue(habit.id, selectedDate, delta)}
+                onUpdatePrayerInsights={(insights) =>
+                  void updatePrayerInsights(habit.id, selectedDate, insights)
+                }
                 onSkip={() => void checkInHabit(habit.id, selectedDate, 'skipped')}
                 onOpenDetail={() => setDetailHabit(habit)}
                 onEditHabit={() => onEditHabit(habit)}

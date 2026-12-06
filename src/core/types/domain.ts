@@ -35,6 +35,8 @@ export type AccentPalette = 'teal' | 'indigo' | 'emerald' | 'amber' | 'rose';
 export type DashboardMode = 'simple' | 'detailed';
 export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+export type PrayerTiming = 'on_time' | 'late';
+export type PrayerCongregation = 'congregation' | 'solo';
 
 export interface DashboardWidgetConfig {
   id: 'summary' | 'streaks' | 'charts' | 'weekly_monthly' | 'top_bottom' | 'period_comparison';
@@ -88,6 +90,10 @@ export interface HabitLog {
   value: number;
   /** Snapshot of habit.targetValue when this log was recorded */
   targetSnapshot: number;
+  /** Optional insight for prayer habits (never penalizes score) */
+  prayerTiming?: PrayerTiming;
+  /** Optional insight for prayer habits (never penalizes score) */
+  prayerCongregation?: PrayerCongregation;
   note?: string;
   updatedAt: string;
 }

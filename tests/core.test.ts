@@ -4,8 +4,10 @@ import {
   computeHabitAnalytics,
   computeHabitStreaks,
   computeOverallAnalytics,
+  computePrayerInsights,
   getDailySummary,
 } from '../src/core/domain/analytics';
+import { inferHabitFromTitle } from '../src/core/domain/smartClassifier';
 import { evaluateAchievements } from '../src/core/domain/achievements';
 import {
   computeStatusFromValue,
@@ -274,5 +276,84 @@ describe('Cairo Automatic Prayer Times', () => {
       autoPrayerTime: false,
     });
     expect(resolveHabitTimeForDate(manualOverride, '2026-12-05').timeOfDay).toBe('04:45');
+  });
+});
+
+describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
+  it('infers category, type, target, unit, icon, and prayerKey from title', () => {
+    const study = inferHabitFromTitle('مذاكرة 20 دقيقة', '2026-12-05');
+    expect(study.category).toBe('learning');
+    expect(study.type).toBe('duration');
+    expect(study.targetValue).toBe(20);
+    expect(study.targetUnit).toBe('دقيقة');
+
+    const read = inferHabitFromTitle('قراءة 5 صفحات', '2026-12-05');
+    expect(read.category).toBe('reading');
+    expect(read.type).toBe('numeric');
+    expect(read.targetValue).toBe(5);
+    expect(read.targetUnit).toBe('صفحة');
+
+    const water = inferHabitFromTitle('شرب 8 أكواب ماء', '2026-12-05');
+    expect(water.category).toBe('health');
+    expect(water.type).toBe('numeric');
+    expect(water.targetValue).toBe(8);
+    expect(water.targetUnit).toBe('كوب');
+
+    const reduce = inferHabitFromTitle('تقليل الهاتف', '2026-12-05');
+    expect(reduce.type).toBe('negative');
+
+    const fajr = inferHabitFromTitle('صلاة الفجر', '2026-12-05');
+    expect(fajr.category).toBe('worship');
+    expect(fajr.prayerKey).toBe('fajr');
+    expect(fajr.autoPrayerTime).toBe(true);
+  });
+
+  it('tracks on_time/late and congregation/solo insights without reducing score', () => {
+    const fajr = makeHabit({
+      id: 'p_fajr',
+      title: 'صلاة الفجر',
+      category: 'worship',
+      prayerKey: 'fajr',
+      startDate: '2026-12-01',
+    });
+    const dhuhr = makeHabit({
+      id: 'p_dhuhr',
+      title: 'صلاة الظهر',
+      category: 'worship',
+      prayerKey: 'dhuhr',
+      startDate: '2026-12-01',
+    });
+
+    const logs: HabitLog[] = [
+      makeLog({
+        habitId: 'p_fajr',
+        date: '2026-12-05',
+        status: 'completed',
+        prayerTiming: 'late',
+        prayerCongregation: 'solo',
+      }),
+      makeLog({
+        habitId: 'p_dhuhr',
+        date: '2026-12-05',
+        status: 'completed',
+        prayerTiming: 'on_time',
+        prayerCongregation: 'congregation',
+      }),
+    ];
+
+    const summary = getDailySummary([fajr, dhuhr], buildLogIndex(logs), '2026-12-05');
+    expect(summary.completionRate).toBe(100);
+
+    const overall = computeOverallAnalytics([fajr, dhuhr], logs, '2026-12-05');
+    expect(overall.adherenceRate).toBe(100);
+
+    const insights = computePrayerInsights([fajr, dhuhr], logs, '2026-12-01', '2026-12-05');
+    expect(insights.totalCompletedPrayers).toBe(2);
+    expect(insights.onTimeCount).toBe(1);
+    expect(insights.lateCount).toBe(1);
+    expect(insights.onTimeRate).toBe(50);
+    expect(insights.congregationCount).toBe(1);
+    expect(insights.soloCount).toBe(1);
+    expect(insights.congregationRate).toBe(50);
   });
 });

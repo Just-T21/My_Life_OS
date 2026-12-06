@@ -4,11 +4,13 @@ import {
   buildLogIndex,
   computeHabitAnalytics,
   computeOverallAnalytics,
+  computePrayerInsights,
 } from '../../core/domain/analytics';
 import { addDays, getTodayKey } from '../../core/domain/date';
 import { useApp } from '../../core/state/AppContext';
 import { HabitIcon } from '../../shared/components/IconResolver';
 import { MonthlyTrendChart, WeeklyBarChart } from './AnalyticsCharts';
+import { PrayerInsightsCard } from './PrayerInsightsCard';
 
 export const AnalyticsView: React.FC = () => {
   const { habits, logs } = useApp();
@@ -28,6 +30,11 @@ export const AnalyticsView: React.FC = () => {
       stats: computeHabitAnalytics(habit, logIndex, start, today, today),
     }));
   }, [habits, logIndex, rangeDays, today]);
+
+  const prayerInsights = useMemo(() => {
+    const start = addDays(today, -(rangeDays - 1));
+    return computePrayerInsights(habits, logs, start, today);
+  }, [habits, logs, rangeDays, today]);
 
   return (
     <div className="space-y-5">
@@ -95,6 +102,9 @@ export const AnalyticsView: React.FC = () => {
           <MonthlyTrendChart data={overall.monthlySeries} />
         </div>
       </div>
+
+      {/* Prayer Insights (On-time & Congregation, non-scoring) */}
+      <PrayerInsightsCard insights={prayerInsights} />
 
       {/* Per-Habit Detailed Breakdown */}
       <div className="space-y-3">

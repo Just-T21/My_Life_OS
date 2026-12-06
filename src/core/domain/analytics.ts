@@ -1,6 +1,7 @@
-import { CheckInStatus, Habit, HabitLog } from '../types/domain';
+import { CheckInStatus, Habit, HabitLog, PrayerKey } from '../types/domain';
 import { addDays, getDateRange, getTodayKey, getWeekDays } from './date';
 import { evaluateHabitDay, getStatusScore } from './evaluation';
+import { detectPrayerKey } from './prayerTimes';
 import { isHabitDueOnDate } from './schedule';
 
 export interface DailySummary {
@@ -460,5 +461,93 @@ export function computeOverallAnalytics(
       currentCompletedTotal: curMonth.completedTotal,
       previousCompletedTotal: prevMonth.completedTotal,
     },
+  };
+}
+
+export interface PrayerPerItemInsight {
+  totalCompleted: number;
+  onTime: number;
+  late: number;
+  congregation: number;
+  solo: number;
+}
+
+export interface PrayerInsightsSummary {
+  totalCompletedPrayers: number;
+  onTimeCount: number;
+  lateCount: number;
+  onTimeRate: number | null;
+  congregationCount: number;
+  soloCount: number;
+  congregationRate: number | null;
+  perPrayer: Record<PrayerKey, PrayerPerItemInsight>;
+}
+
+export function computePrayerInsights(
+  habits: Habit[],
+  logs: HabitLog[],
+  startDate: string,
+  endDate: string
+): PrayerInsightsSummary {
+  const prayerHabitMap = new Map<string, PrayerKey>();
+  for (const h of habits) {
+    const key = detectPrayerKey(h);
+    if (key) prayerHabitMap.set(h.id, key);
+  }
+
+  const perPrayer: Record<PrayerKey, PrayerPerItemInsight> = {
+    fajr: { totalCompleted: 0, onTime: 0, late: 0, congregation: 0, solo: 0 },
+    dhuhr: { totalCompleted: 0, onTime: 0, late: 0, congregation: 0, solo: 0 },
+    asr: { totalCompleted: 0, onTime: 0, late: 0, congregation: 0, solo: 0 },
+    maghrib: { totalCompleted: 0, onTime: 0, late: 0, congregation: 0, solo: 0 },
+    isha: { totalCompleted: 0, onTime: 0, late: 0, congregation: 0, solo: 0 },
+  };
+
+  let totalCompletedPrayers = 0;
+  let onTimeCount = 0;
+  let lateCount = 0;
+  let congregationCount = 0;
+  let soloCount = 0;
+
+  for (const log of logs) {
+    if (log.date < startDate || log.date > endDate) continue;
+    if (log.status !== 'completed') continue;
+    const key = prayerHabitMap.get(log.habitId);
+    if (!key) continue;
+
+    totalCompletedPrayers++;
+    perPrayer[key].totalCompleted++;
+
+    if (log.prayerTiming === 'on_time') {
+      onTimeCount++;
+      perPrayer[key].onTime++;
+    } else if (log.prayerTiming === 'late') {
+      lateCount++;
+      perPrayer[key].late++;
+    }
+
+    if (log.prayerCongregation === 'congregation') {
+      congregationCount++;
+      perPrayer[key].congregation++;
+    } else if (log.prayerCongregation === 'solo') {
+      soloCount++;
+      perPrayer[key].solo++;
+    }
+  }
+
+  const timingRecorded = onTimeCount + lateCount;
+  const congRecorded = congregationCount + soloCount;
+
+  return {
+    totalCompletedPrayers,
+    onTimeCount,
+    lateCount,
+    onTimeRate:
+      timingRecorded > 0 ? Math.round((onTimeCount / timingRecorded) * 100) : null,
+    congregationCount,
+    soloCount,
+    congregationRate:
+      congRecorded > 0 ? Math.round((congregationCount / congRecorded) * 100) : null,
+    perPrayer,
   };
 }

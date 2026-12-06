@@ -22,7 +22,12 @@ import {
 } from '../../core/domain/evaluation';
 import { resolveHabitTimeForDate } from '../../core/domain/prayerTimes';
 import { getHabitScheduleLabel } from '../../core/domain/schedule';
-import { Habit, HabitLog } from '../../core/types/domain';
+import {
+  Habit,
+  HabitLog,
+  PrayerCongregation,
+  PrayerTiming,
+} from '../../core/types/domain';
 import { HabitIcon } from '../../shared/components/IconResolver';
 
 interface HabitRowProps {
@@ -35,6 +40,10 @@ interface HabitRowProps {
   canMoveDown: boolean;
   onToggleQuick: () => void;
   onStepValue: (delta: number) => void;
+  onUpdatePrayerInsights?: (insights: {
+    prayerTiming?: PrayerTiming;
+    prayerCongregation?: PrayerCongregation;
+  }) => void;
   onSkip: () => void;
   onOpenDetail: () => void;
   onEditHabit: () => void;
@@ -58,6 +67,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
   canMoveDown,
   onToggleQuick,
   onStepValue,
+  onUpdatePrayerInsights,
   onSkip,
   onOpenDetail,
   onEditHabit,
@@ -432,6 +442,109 @@ export const HabitRow: React.FC<HabitRowProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Optional Prayer Insights Strip (purely informational, never affects score) */}
+      {resolvedTime.prayerKey && isCompleted && onUpdatePrayerInsights && (
+        <div
+          className="px-3.5 sm:px-4 pb-3 pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px]"
+          style={{ borderColor: 'var(--border-color)' }}
+        >
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span style={{ color: 'var(--text-muted)' }}>التوقيت:</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePrayerInsights({
+                  prayerTiming: log?.prayerTiming === 'on_time' ? undefined : 'on_time',
+                })
+              }
+              className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
+              style={{
+                backgroundColor:
+                  log?.prayerTiming === 'on_time' ? 'var(--success-soft)' : 'var(--bg-app)',
+                borderColor:
+                  log?.prayerTiming === 'on_time' ? 'var(--success)' : 'var(--border-color)',
+                color:
+                  log?.prayerTiming === 'on_time' ? 'var(--success)' : 'var(--text-secondary)',
+              }}
+            >
+              في وقتها
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePrayerInsights({
+                  prayerTiming: log?.prayerTiming === 'late' ? undefined : 'late',
+                })
+              }
+              className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
+              style={{
+                backgroundColor:
+                  log?.prayerTiming === 'late' ? 'var(--warning-soft)' : 'var(--bg-app)',
+                borderColor:
+                  log?.prayerTiming === 'late' ? 'var(--warning)' : 'var(--border-color)',
+                color:
+                  log?.prayerTiming === 'late' ? 'var(--warning)' : 'var(--text-secondary)',
+              }}
+            >
+              بعد الوقت
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span style={{ color: 'var(--text-muted)' }}>الأداء:</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePrayerInsights({
+                  prayerCongregation:
+                    log?.prayerCongregation === 'congregation' ? undefined : 'congregation',
+                })
+              }
+              className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
+              style={{
+                backgroundColor:
+                  log?.prayerCongregation === 'congregation'
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-app)',
+                borderColor:
+                  log?.prayerCongregation === 'congregation'
+                    ? 'var(--accent)'
+                    : 'var(--border-color)',
+                color:
+                  log?.prayerCongregation === 'congregation'
+                    ? 'var(--accent)'
+                    : 'var(--text-secondary)',
+              }}
+            >
+              في جماعة
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePrayerInsights({
+                  prayerCongregation: log?.prayerCongregation === 'solo' ? undefined : 'solo',
+                })
+              }
+              className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
+              style={{
+                backgroundColor:
+                  log?.prayerCongregation === 'solo' ? 'var(--bg-subtle)' : 'var(--bg-app)',
+                borderColor:
+                  log?.prayerCongregation === 'solo'
+                    ? 'var(--border-strong)'
+                    : 'var(--border-color)',
+                color:
+                  log?.prayerCongregation === 'solo'
+                    ? 'var(--text-primary)'
+                    : 'var(--text-secondary)',
+              }}
+            >
+              منفرد
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

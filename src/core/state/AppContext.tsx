@@ -28,6 +28,8 @@ import {
   Habit,
   HabitLibraryItem,
   HabitLog,
+  PrayerCongregation,
+  PrayerTiming,
   UserSettings,
 } from '../types/domain';
 import { HabitFormInput, LibraryItemFormInput } from '../validation/schemas';
@@ -74,6 +76,14 @@ interface AppContextValue {
   ) => Promise<void>;
   toggleQuickCheckIn: (habitId: string, dateKey: string) => Promise<void>;
   stepHabitValue: (habitId: string, dateKey: string, delta: number) => Promise<void>;
+  updatePrayerInsights: (
+    habitId: string,
+    dateKey: string,
+    insights: {
+      prayerTiming?: PrayerTiming;
+      prayerCongregation?: PrayerCongregation;
+    }
+  ) => Promise<void>;
   saveLibraryItem: (
     input: LibraryItemFormInput,
     existingId?: string
@@ -458,6 +468,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status,
         value: resolvedValue,
         targetSnapshot,
+        prayerTiming: existing?.prayerTiming,
+        prayerCongregation: existing?.prayerCongregation,
         note: note ?? existing?.note,
         updatedAt: new Date().toISOString(),
       };
@@ -517,6 +529,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await checkInHabit(habitId, dateKey, nextStatus, nextVal);
     },
     [checkInHabit, habits, logs]
+  );
+
+  const updatePrayerInsights = useCallback(
+    async (
+      habitId: string,
+      dateKey: string,
+      insights: {
+        prayerTiming?: PrayerTiming;
+        prayerCongregation?: PrayerCongregation;
+      }
+    ) => {
+      const habit = habits.find((h) => h.id === habitId);
+      if (!habit) return;
+      const logId = `${habitId}_${dateKey}`;
+      const existing = logs.find((l) => l.id === logId);
+
+      const newLog: HabitLog = existing
+        ? {
+            ...existing,
+            ...insights,
+            updatedAt: new Date().toISOString(),
+          }
+        : {
+            id: logId,
+            habitId,
+            date: dateKey,
+            status: 'completed',
+            value: 1,
+            targetSnapshot: habit.targetValue,
+            ...insights,
+            updatedAt: new Date().toISOString(),
+          };
+
+      const nextLogs = existing
+        ? logs.map((l) => (l.id === logId ? newLog : l))
+        : [...logs, newLog];
+
+      setLogs(nextLogs);
+      await activeAdapter.saveLog(newLog);
+    },
+    [activeAdapter, habits, logs]
   );
 
   const saveLibraryItem = useCallback(
@@ -800,6 +853,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       checkInHabit,
       toggleQuickCheckIn,
       stepHabitValue,
+      updatePrayerInsights,
       saveLibraryItem,
       deleteLibraryItem,
       resetLibraryDefaults,
@@ -847,6 +901,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleQuickCheckIn,
       toasts,
       updateHabit,
+      updatePrayerInsights,
       updateSettings,
       uploadLocalToCloud,
     ]

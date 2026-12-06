@@ -5,8 +5,15 @@ import {
   getEffectiveTarget,
   getStatusLabelArabic,
 } from '../../core/domain/evaluation';
+import { detectPrayerKey } from '../../core/domain/prayerTimes';
 import { useApp } from '../../core/state/AppContext';
-import { CheckInStatus, Habit, HabitLog } from '../../core/types/domain';
+import {
+  CheckInStatus,
+  Habit,
+  HabitLog,
+  PrayerCongregation,
+  PrayerTiming,
+} from '../../core/types/domain';
 import { Modal } from '../../shared/components/Modal';
 
 interface CheckInDetailModalProps {
@@ -32,10 +39,16 @@ export const CheckInDetailModal: React.FC<CheckInDetailModalProps> = ({
   log,
   dateKey,
 }) => {
-  const { checkInHabit } = useApp();
+  const { checkInHabit, updatePrayerInsights } = useApp();
   const [status, setStatus] = useState<CheckInStatus>('unlogged');
   const [value, setValue] = useState<number>(0);
   const [note, setNote] = useState<string>('');
+  const [prayerTiming, setPrayerTiming] = useState<PrayerTiming | undefined>(
+    undefined
+  );
+  const [prayerCongregation, setPrayerCongregation] = useState<
+    PrayerCongregation | undefined
+  >(undefined);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -43,10 +56,13 @@ export const CheckInDetailModal: React.FC<CheckInDetailModalProps> = ({
     setStatus(log?.status ?? 'unlogged');
     setValue(log?.value ?? 0);
     setNote(log?.note ?? '');
+    setPrayerTiming(log?.prayerTiming);
+    setPrayerCongregation(log?.prayerCongregation);
   }, [habit, log, open]);
 
   if (!habit) return null;
   const target = getEffectiveTarget(habit, log);
+  const isPrayerHabit = Boolean(detectPrayerKey(habit));
 
   const handleValueChange = (nextVal: number) => {
     const clean = Math.max(0, nextVal);
@@ -70,6 +86,12 @@ export const CheckInDetailModal: React.FC<CheckInDetailModalProps> = ({
     setSaving(true);
     try {
       await checkInHabit(habit.id, dateKey, status, value, note.trim() || undefined);
+      if (isPrayerHabit && status === 'completed') {
+        await updatePrayerInsights(habit.id, dateKey, {
+          prayerTiming,
+          prayerCongregation,
+        });
+      }
       onClose();
     } finally {
       setSaving(false);
@@ -178,6 +200,101 @@ export const CheckInDetailModal: React.FC<CheckInDetailModalProps> = ({
             })}
           </div>
         </div>
+
+        {isPrayerHabit && status === 'completed' && (
+          <div
+            className="p-3 rounded-xl border space-y-2.5"
+            style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}
+          >
+            <div className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+              تفاصيل الصلاة (للإحصائيات فقط — لا تؤثر على السكور)
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPrayerTiming(prayerTiming === 'on_time' ? undefined : 'on_time')
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                style={{
+                  backgroundColor:
+                    prayerTiming === 'on_time' ? 'var(--success-soft)' : 'var(--bg-surface)',
+                  borderColor:
+                    prayerTiming === 'on_time' ? 'var(--success)' : 'var(--border-color)',
+                  color:
+                    prayerTiming === 'on_time' ? 'var(--success)' : 'var(--text-secondary)',
+                }}
+              >
+                في وقتها
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPrayerTiming(prayerTiming === 'late' ? undefined : 'late')
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                style={{
+                  backgroundColor:
+                    prayerTiming === 'late' ? 'var(--warning-soft)' : 'var(--bg-surface)',
+                  borderColor:
+                    prayerTiming === 'late' ? 'var(--warning)' : 'var(--border-color)',
+                  color:
+                    prayerTiming === 'late' ? 'var(--warning)' : 'var(--text-secondary)',
+                }}
+              >
+                بعد الوقت
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPrayerCongregation(
+                    prayerCongregation === 'congregation' ? undefined : 'congregation'
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                style={{
+                  backgroundColor:
+                    prayerCongregation === 'congregation'
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface)',
+                  borderColor:
+                    prayerCongregation === 'congregation'
+                      ? 'var(--accent)'
+                      : 'var(--border-color)',
+                  color:
+                    prayerCongregation === 'congregation'
+                      ? 'var(--accent)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                في جماعة
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPrayerCongregation(
+                    prayerCongregation === 'solo' ? undefined : 'solo'
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                style={{
+                  backgroundColor:
+                    prayerCongregation === 'solo' ? 'var(--bg-subtle)' : 'var(--bg-surface)',
+                  borderColor:
+                    prayerCongregation === 'solo'
+                      ? 'var(--border-strong)'
+                      : 'var(--border-color)',
+                  color:
+                    prayerCongregation === 'solo'
+                      ? 'var(--text-primary)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                منفرد
+              </button>
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>

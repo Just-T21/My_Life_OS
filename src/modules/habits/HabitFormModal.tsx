@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Info } from 'lucide-react';
+import { ChevronDown, ChevronUp, SlidersHorizontal, Sparkles } from 'lucide-react';
 import {
   CATEGORY_META,
   HABIT_TYPE_META,
@@ -9,6 +9,7 @@ import {
   detectPrayerKey,
   getCairoPrayerTimes,
 } from '../../core/domain/prayerTimes';
+import { inferHabitFromTitle } from '../../core/domain/smartClassifier';
 import { useApp } from '../../core/state/AppContext';
 import {
   Habit,
@@ -44,7 +45,6 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
   const today = getTodayKey();
 
   const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
   const [kind, setKind] = useState<HabitKind>('habit');
   const [type, setType] = useState<HabitType>('boolean');
   const [category, setCategory] = useState<HabitCategory>('productivity');
@@ -61,8 +61,10 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
   const [timeOfDay, setTimeOfDay] = useState('');
   const [prayerKey, setPrayerKey] = useState<PrayerKey | undefined>(undefined);
   const [autoPrayerTime, setAutoPrayerTime] = useState(false);
-  const [reminderEnabled, setReminderEnabled] = useState(false);
   const [status, setStatus] = useState<'active' | 'paused'>('active');
+
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [manualOverride, setManualOverride] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -72,7 +74,6 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
 
     if (editingHabit) {
       setTitle(editingHabit.title);
-      setDescription(editingHabit.description);
       setKind(editingHabit.kind);
       setType(editingHabit.type);
       setCategory(editingHabit.category);
@@ -95,11 +96,11 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
           ? getCairoPrayerTimes(today)[detected]
           : editingHabit.timeOfDay || ''
       );
-      setReminderEnabled(editingHabit.reminderEnabled);
       setStatus(editingHabit.status);
+      setShowCustomize(true);
+      setManualOverride(true);
     } else if (templateItem) {
       setTitle(templateItem.title);
-      setDescription(templateItem.description);
       setKind(templateItem.kind);
       setType(templateItem.type);
       setCategory(templateItem.category);
@@ -128,11 +129,11 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
           ? getCairoPrayerTimes(today)[detected]
           : templateItem.defaultTimeOfDay || ''
       );
-      setReminderEnabled(false);
       setStatus('active');
+      setShowCustomize(false);
+      setManualOverride(true);
     } else {
       setTitle('');
-      setDescription('');
       setKind('habit');
       setType('boolean');
       setCategory('productivity');
@@ -149,12 +150,34 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       setPrayerKey(undefined);
       setAutoPrayerTime(false);
       setTimeOfDay('');
-      setReminderEnabled(false);
       setStatus('active');
+      setShowCustomize(false);
+      setManualOverride(false);
     }
   }, [editingHabit, open, templateItem, today]);
 
+  const handleTitleChange = (nextTitle: string) => {
+    setTitle(nextTitle);
+    if (!manualOverride && nextTitle.trim()) {
+      const inferred = inferHabitFromTitle(nextTitle, today);
+      setCategory(inferred.category);
+      setType(inferred.type);
+      setTargetValue(inferred.targetValue);
+      setTargetUnit(inferred.targetUnit);
+      setIcon(inferred.icon);
+      setColor(inferred.color);
+      setPrayerKey(inferred.prayerKey);
+      setAutoPrayerTime(inferred.autoPrayerTime);
+      if (inferred.timeOfDay) {
+        setTimeOfDay(inferred.timeOfDay);
+      } else {
+        setTimeOfDay('');
+      }
+    }
+  };
+
   const handleTypeChange = (nextType: HabitType) => {
+    setManualOverride(true);
     setType(nextType);
     if (nextType === 'boolean') {
       setTargetValue(1);
@@ -183,7 +206,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
 
     const parsed = habitFormSchema.safeParse({
       title,
-      description,
+      description: editingHabit?.description ?? templateItem?.description ?? '',
       kind,
       type,
       category,
@@ -200,7 +223,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
       timeOfDay: timeOfDay.trim() || undefined,
       prayerKey,
       autoPrayerTime,
-      reminderEnabled,
+      reminderEnabled: editingHabit?.reminderEnabled ?? false,
       status,
     });
 
@@ -238,11 +261,11 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
             : 'إضافة عادة أو مهمة جديدة'
       }
       subtitle={
-        templateItem
-          ? 'يمكنك تعديل أي تفاصيل قبل إضافتها إلى يومك'
-          : 'صمّمها ببساطة لتناسب روتينك اليومي'
+        editingHabit
+          ? 'عدّل الاسم أو الهدف أو التصنيف والشكل كما تحب'
+          : 'اكتب الاسم فقط، وسيتم تحديد التصنيف والنوع والأيقونة تلقائيًا'
       }
-      maxWidthClass="max-w-xl"
+      maxWidthClass="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {formError && (
@@ -255,7 +278,10 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
         )}
 
         {/* Habit vs One-time Task */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+        <div
+          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl"
+          style={{ backgroundColor: 'var(--bg-subtle)' }}
+        >
           <button
             type="button"
             onClick={() => {
@@ -285,89 +311,101 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
           </button>
         </div>
 
-        {/* Title & Description */}
-        <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              الاسم *
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثال: صلاة الفجر، قراءة صفحتين، مذاكرة 10 دقائق..."
-              className="w-full px-3.5 py-2.5 rounded-xl text-sm outline-none border"
-              style={{
-                backgroundColor: 'var(--bg-app)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              وصف مختصر (اختياري)
-            </label>
-            <input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="لماذا تهمك هذه العادة أو كيف تنفذها؟"
-              className="w-full px-3.5 py-2 rounded-xl text-sm outline-none border"
-              style={{
-                backgroundColor: 'var(--bg-app)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            />
-          </div>
-        </div>
-
-        {/* Habit Type */}
+        {/* Clean Title Input */}
         <div>
-          <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-            نوع القياس والتسجيل
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {(Object.keys(HABIT_TYPE_META) as HabitType[]).map((t) => {
-              const selected = type === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => handleTypeChange(t)}
-                  className="p-2.5 rounded-xl text-right border transition-all cursor-pointer"
-                  style={{
-                    backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-app)',
-                    borderColor: selected ? 'var(--accent)' : 'var(--border-color)',
-                    color: selected ? 'var(--accent)' : 'var(--text-secondary)',
-                  }}
-                >
-                  <div className="text-xs font-bold">{HABIT_TYPE_META[t].shortLabel}</div>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-            {HABIT_TYPE_META[type].description}
-          </p>
+          <input
+            type="text"
+            autoFocus
+            value={title}
+            onChange={(e) => handleTitleChange(e.target.value)}
+            placeholder="مثال: صلاة الفجر، مذاكرة 20 دقيقة، قراءة 5 صفحات..."
+            className="w-full px-4 py-3 rounded-xl text-sm font-medium outline-none border"
+            style={{
+              backgroundColor: 'var(--bg-app)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
+            required
+          />
         </div>
 
-        {/* Target value & unit (when not boolean) */}
+        {/* Smart Auto-Classification Preview Strip */}
+        <div
+          className="p-3 rounded-xl border flex items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'var(--bg-app)',
+            borderColor: 'var(--border-color)',
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: `${color}1f`, color }}
+            >
+              <HabitIcon name={icon} className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                <span>{CATEGORY_META[category].label}</span>
+                {type !== 'boolean' && (
+                  <span className="font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    • {targetValue} {targetUnit}
+                  </span>
+                )}
+                {autoPrayerTime && timeOfDay && (
+                  <span className="font-medium tabular-nums" style={{ color: 'var(--accent)' }}>
+                    • {timeOfDay} (القاهرة)
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] flex items-center gap-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                <Sparkles className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                <span>
+                  {manualOverride ? 'مخصّص يدويًا' : 'تنسيق وتصنيف ذكي تلقائي'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowCustomize((v) => !v)}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1 shrink-0 cursor-pointer"
+            style={{
+              borderColor: 'var(--border-color)',
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>تخصيص</span>
+            {showCustomize ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Target Quick Input (only shown cleanly when numeric/duration/negative) */}
         {type !== 'boolean' && (
-          <div className="grid grid-cols-2 gap-3 p-3 rounded-xl border" style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
+          <div
+            className="grid grid-cols-2 gap-3 p-3 rounded-xl border"
+            style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}
+          >
             <div>
               <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                {type === 'negative' ? 'الحد الأقصى المسموح يوميًا' : 'الهدف المستهدف'}
+                {type === 'negative' ? 'الحد الأقصى يوميًا' : 'الهدف'}
               </label>
               <input
                 type="number"
                 min={type === 'negative' ? 0 : 1}
                 step={1}
                 value={targetValue}
-                onChange={(e) => setTargetValue(Number(e.target.value))}
+                onChange={(e) => {
+                  setManualOverride(true);
+                  setTargetValue(Number(e.target.value));
+                }}
                 className="w-full px-3 py-2 rounded-lg text-sm border outline-none tabular-nums"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
@@ -383,8 +421,11 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
               <input
                 type="text"
                 value={targetUnit}
-                onChange={(e) => setTargetUnit(e.target.value)}
-                placeholder={type === 'duration' ? 'دقيقة' : 'صفحة / كوب / مرة'}
+                onChange={(e) => {
+                  setManualOverride(true);
+                  setTargetUnit(e.target.value);
+                }}
+                placeholder="دقيقة / صفحة / كوب"
                 className="w-full px-3 py-2 rounded-lg text-sm border outline-none"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
@@ -396,40 +437,35 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
           </div>
         )}
 
-        {/* Schedule */}
+        {/* Schedule (Compact & Clean) */}
         {kind === 'habit' ? (
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                معدل التكرار
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'daily', label: 'يوميًا' },
-                    { id: 'specific_days', label: 'أيام محددة' },
-                    { id: 'weekly_count', label: 'مرات أسبوعيًا' },
-                    { id: 'custom', label: 'كل N أيام' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setScheduleType(item.id)}
-                    className="py-2 px-2.5 rounded-xl text-xs font-semibold border cursor-pointer"
-                    style={{
-                      backgroundColor:
-                        scheduleType === item.id ? 'var(--accent-soft)' : 'var(--bg-app)',
-                      borderColor:
-                        scheduleType === item.id ? 'var(--accent)' : 'var(--border-color)',
-                      color:
-                        scheduleType === item.id ? 'var(--accent)' : 'var(--text-secondary)',
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(
+                [
+                  { id: 'daily', label: 'يوميًا' },
+                  { id: 'specific_days', label: 'أيام محددة' },
+                  { id: 'weekly_count', label: 'مرات أسبوعيًا' },
+                  { id: 'custom', label: 'كل N أيام' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setScheduleType(item.id)}
+                  className="py-2 px-2.5 rounded-xl text-xs font-semibold border cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      scheduleType === item.id ? 'var(--accent-soft)' : 'var(--bg-app)',
+                    borderColor:
+                      scheduleType === item.id ? 'var(--accent)' : 'var(--border-color)',
+                    color:
+                      scheduleType === item.id ? 'var(--accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
 
             {scheduleType === 'specific_days' && (
@@ -458,7 +494,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
             {scheduleType === 'weekly_count' && (
               <div className="flex items-center gap-3">
                 <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  عدد المرات المطلوبة أسبوعيًا:
+                  عدد المرات أسبوعيًا:
                 </span>
                 <input
                   type="number"
@@ -495,7 +531,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
                   }}
                 />
                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  أيام من تاريخ البداية
+                  أيام
                 </span>
               </div>
             )}
@@ -522,196 +558,212 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
           </div>
         )}
 
-        {/* Category, Start Date, Time */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              التصنيف
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as HabitCategory)}
-              className="w-full px-3 py-2 rounded-xl text-sm border outline-none"
-              style={{
-                backgroundColor: 'var(--bg-app)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {(Object.keys(CATEGORY_META) as HabitCategory[]).map((cat) => (
-                <option key={cat} value={cat}>
-                  {CATEGORY_META[cat].label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {kind === 'habit' && (
-            <div>
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                تاريخ البداية
-              </label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl text-sm border outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-app)',
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              {autoPrayerTime && prayerKey
-                ? 'الوقت (تلقائي حسب القاهرة)'
-                : 'الوقت المفضل (للترتيب)'}
-            </label>
-            <input
-              type="time"
-              value={timeOfDay}
-              disabled={Boolean(autoPrayerTime && prayerKey)}
-              onChange={(e) => setTimeOfDay(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl text-sm border outline-none disabled:opacity-70"
-              style={{
-                backgroundColor: 'var(--bg-app)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            />
-          </div>
-        </div>
-
-        {prayerKey && (
+        {/* Collapsible Customize Section (Category, Type, Icon, Color, Time, Start Date) */}
+        {showCustomize && (
           <div
-            className="p-3 rounded-xl border flex items-center justify-between gap-3"
-            style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--accent-soft)' }}
+            className="p-3.5 rounded-xl border space-y-4"
+            style={{
+              borderColor: 'var(--border-color)',
+              backgroundColor: 'var(--bg-app)',
+            }}
           >
-            <div>
-              <div className="text-xs font-bold" style={{ color: 'var(--accent)' }}>
-                ضبط تلقائي على مواقيت القاهرة اليومية
+            {/* Category & Type */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  التصنيف
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => {
+                    setManualOverride(true);
+                    setCategory(e.target.value as HabitCategory);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-sm border outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {(Object.keys(CATEGORY_META) as HabitCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {CATEGORY_META[cat].label}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                يتحدث وقت الصلاة يوميًا تلقائيًا حسب توقيت القاهرة (الهيئة المصرية للمساحة).
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  نوع القياس
+                </label>
+                <select
+                  value={type}
+                  onChange={(e) => handleTypeChange(e.target.value as HabitType)}
+                  className="w-full px-3 py-2 rounded-xl text-sm border outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {(Object.keys(HABIT_TYPE_META) as HabitType[]).map((t) => (
+                    <option key={t} value={t}>
+                      {HABIT_TYPE_META[t].shortLabel} ({HABIT_TYPE_META[t].label})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={autoPrayerTime}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setAutoPrayerTime(checked);
-                if (checked) {
-                  setTimeOfDay(getCairoPrayerTimes(today)[prayerKey]);
-                }
-              }}
-              className="w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0"
-            />
-          </div>
-        )}
 
-        {/* Icon & Color */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              الأيقونة
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {HABIT_ICON_OPTIONS.map((opt) => {
-                const selected = icon === opt.name;
-                return (
-                  <button
-                    key={opt.name}
-                    type="button"
-                    onClick={() => setIcon(opt.name)}
-                    title={opt.label}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center border cursor-pointer"
+            {/* Start Date & Time */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {kind === 'habit' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    تاريخ البداية
+                  </label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl text-sm border outline-none"
                     style={{
-                      backgroundColor: selected ? `${color}22` : 'var(--bg-app)',
-                      borderColor: selected ? color : 'var(--border-color)',
-                      color: selected ? color : 'var(--text-secondary)',
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
                     }}
-                  >
-                    <HabitIcon name={opt.name} className="w-4 h-4" />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              اللون
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {HABIT_COLOR_OPTIONS.map((c) => {
-                const selected = color === c;
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setColor(c)}
-                    className="w-7 h-7 rounded-full cursor-pointer transition-transform"
-                    style={{
-                      backgroundColor: c,
-                      transform: selected ? 'scale(1.18)' : 'scale(1)',
-                      outline: selected ? `2px solid var(--text-primary)` : 'none',
-                      outlineOffset: '2px',
-                    }}
-                    aria-label={`اختيار لون ${c}`}
                   />
-                );
-              })}
-            </div>
-          </div>
-        </div>
+                </div>
+              )}
 
-        {/* Reminder & Status */}
-        <div className="p-3 rounded-xl border space-y-2" style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
-              <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                تفضيل التذكير لهذه العادة
-              </span>
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  {autoPrayerTime && prayerKey
+                    ? 'الوقت (تلقائي حسب القاهرة)'
+                    : 'الوقت المفضل (للترتيب)'}
+                </label>
+                <input
+                  type="time"
+                  value={timeOfDay}
+                  disabled={Boolean(autoPrayerTime && prayerKey)}
+                  onChange={(e) => setTimeOfDay(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl text-sm border outline-none disabled:opacity-70"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
             </div>
-            <input
-              type="checkbox"
-              checked={reminderEnabled}
-              onChange={(e) => setReminderEnabled(e.target.checked)}
-              className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
-            />
-          </div>
-          <p className="text-[11px] flex items-start gap-1.5" style={{ color: 'var(--text-muted)' }}>
-            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>
-              يُحفظ وقت التذكير وتفضيله للترتيب التلقائي والتطوير المستقبلي. إرسال إشعارات خارج التطبيق يتطلب ربط خدمة Web Push وصلاحية إشعارات المتصفح.
-            </span>
-          </p>
-        </div>
 
-        {editingHabit && (
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-              حالة العادة
-            </span>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as 'active' | 'paused')}
-              className="px-3 py-1.5 rounded-lg text-xs border outline-none"
-              style={{
-                backgroundColor: 'var(--bg-app)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="active">نشطة</option>
-              <option value="paused">متوقفة مؤقتًا</option>
-            </select>
+            {prayerKey && (
+              <label
+                className="p-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer"
+                style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--accent-soft)' }}
+              >
+                <span className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                  ضبط تلقائي على مواقيت القاهرة اليومية
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoPrayerTime}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAutoPrayerTime(checked);
+                    if (checked) {
+                      setTimeOfDay(getCairoPrayerTimes(today)[prayerKey]);
+                    }
+                  }}
+                  className="w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0"
+                />
+              </label>
+            )}
+
+            {/* Icon & Color */}
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  الأيقونة
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {HABIT_ICON_OPTIONS.map((opt) => {
+                    const selected = icon === opt.name;
+                    return (
+                      <button
+                        key={opt.name}
+                        type="button"
+                        onClick={() => {
+                          setManualOverride(true);
+                          setIcon(opt.name);
+                        }}
+                        title={opt.label}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center border cursor-pointer"
+                        style={{
+                          backgroundColor: selected ? `${color}22` : 'var(--bg-surface)',
+                          borderColor: selected ? color : 'var(--border-color)',
+                          color: selected ? color : 'var(--text-secondary)',
+                        }}
+                      >
+                        <HabitIcon name={opt.name} className="w-4 h-4" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  اللون
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {HABIT_COLOR_OPTIONS.map((c) => {
+                    const selected = color === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          setManualOverride(true);
+                          setColor(c);
+                        }}
+                        className="w-7 h-7 rounded-full cursor-pointer transition-transform"
+                        style={{
+                          backgroundColor: c,
+                          transform: selected ? 'scale(1.18)' : 'scale(1)',
+                          outline: selected ? '2px solid var(--text-primary)' : 'none',
+                          outlineOffset: '2px',
+                        }}
+                        aria-label={`اختيار لون ${c}`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {editingHabit && (
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  حالة العادة
+                </span>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as 'active' | 'paused')}
+                  className="px-3 py-1.5 rounded-lg text-xs border outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="active">نشطة</option>
+                  <option value="paused">متوقفة مؤقتًا</option>
+                </select>
+              </div>
+            )}
           </div>
         )}
 
