@@ -14,7 +14,7 @@ import {
 import { evaluateAchievements } from '../domain/achievements';
 import { getTodayKey } from '../domain/date';
 import { computeStatusFromValue } from '../domain/evaluation';
-import { detectPrayerKey } from '../domain/prayerTimes';
+import { detectPrayerKey, inferPrayerTimingForNow } from '../domain/prayerTimes';
 import { StorageAdapter } from '../storage/adapter';
 import {
   createLocalStorageAdapter,
@@ -72,7 +72,11 @@ interface AppContextValue {
     dateKey: string,
     status: CheckInStatus,
     value?: number,
-    note?: string
+    note?: string,
+    insightsOverride?: {
+      prayerTiming?: PrayerTiming;
+      prayerCongregation?: PrayerCongregation;
+    }
   ) => Promise<void>;
   toggleQuickCheckIn: (habitId: string, dateKey: string) => Promise<void>;
   stepHabitValue: (habitId: string, dateKey: string, delta: number) => Promise<void>;
@@ -431,7 +435,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dateKey: string,
       status: CheckInStatus,
       value?: number,
-      note?: string
+      note?: string,
+      insightsOverride?: {
+        prayerTiming?: PrayerTiming;
+        prayerCongregation?: PrayerCongregation;
+      }
     ) => {
       const habit = habits.find((h) => h.id === habitId);
       if (!habit) return;
@@ -468,8 +476,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status,
         value: resolvedValue,
         targetSnapshot,
-        prayerTiming: existing?.prayerTiming,
-        prayerCongregation: existing?.prayerCongregation,
+        prayerTiming: insightsOverride?.prayerTiming ?? existing?.prayerTiming,
+        prayerCongregation:
+          insightsOverride?.prayerCongregation ?? existing?.prayerCongregation,
         note: note ?? existing?.note,
         updatedAt: new Date().toISOString(),
       };
@@ -511,10 +520,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : habit.type === 'boolean'
               ? 1
               : habit.targetValue;
-        await checkInHabit(habitId, dateKey, 'completed', value);
+        const prayerKey = detectPrayerKey(habit);
+        const inferredTiming =
+          prayerKey && !existing?.prayerTiming
+            ? inferPrayerTimingForNow(
+                prayerKey,
+                dateKey,
+                settings.prayerCity ?? 'cairo'
+              )
+            : undefined;
+        await checkInHabit(
+          habitId,
+          dateKey,
+          'completed',
+          value,
+          undefined,
+          inferredTiming ? { prayerTiming: inferredTiming } : undefined
+        );
       }
     },
-    [checkInHabit, habits, logs]
+    [checkInHabit, habits, logs, settings.prayerCity]
   );
 
   const stepHabitValue = useCallback(
@@ -698,27 +723,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [notify]
   );
 
-  // Auto-refresh when returning to tab while in cloud sync mode
+  // Auto-refresh on tab focus + live Supabase Realtime subscription
   useEffect(() => {
-    if (activeAdapter.mode !== 'supabase') return;
+    if (activeAdapter.mode !== 'supabase' || !cloudAuth.connected) return;
+    const supa = supabaseAdapterRef.current;
+
+    const refreshFromCloud = () => {
+      void activeAdapter.loadAll().then((snapshot) => {
+        setHabits(snapshot.habits);
+        setLogs(snapshot.logs);
+        setLibrary(snapshot.library);
+        setSettings(snapshot.settings);
+        setAchievements(snapshot.achievements);
+      }).catch(() => {});
+    };
+
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
-        void activeAdapter.loadAll().then((snapshot) => {
-          setHabits(snapshot.habits);
-          setLogs(snapshot.logs);
-          setLibrary(snapshot.library);
-          setSettings(snapshot.settings);
-          setAchievements(snapshot.achievements);
-        }).catch(() => {});
+        refreshFromCloud();
       }
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(refreshFromCloud, 300);
+    };
+
+    const client = supa?.getClient();
+    const channel = client
+      ? client
+          .channel('my-life-os-sync')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'habits' },
+            scheduleRefresh
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'habit_logs' },
+            scheduleRefresh
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'habit_library' },
+            scheduleRefresh
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'user_settings' },
+            scheduleRefresh
+          )
+          .subscribe()
+      : null;
+
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      if (client && channel) {
+        void client.removeChannel(channel);
+      }
     };
-  }, [activeAdapter]);
+  }, [activeAdapter, cloudAuth.connected]);
 
   const signInCloud = useCallback(
     async (email: string, password: string) => {

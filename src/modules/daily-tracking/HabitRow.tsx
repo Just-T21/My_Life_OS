@@ -20,11 +20,15 @@ import {
   evaluateHabitDay,
   getStatusLabelArabic,
 } from '../../core/domain/evaluation';
-import { resolveHabitTimeForDate } from '../../core/domain/prayerTimes';
+import {
+  PRAYER_CITIES,
+  resolveHabitTimeForDate,
+} from '../../core/domain/prayerTimes';
 import { getHabitScheduleLabel } from '../../core/domain/schedule';
 import {
   Habit,
   HabitLog,
+  PrayerCityId,
   PrayerCongregation,
   PrayerTiming,
 } from '../../core/types/domain';
@@ -35,6 +39,7 @@ interface HabitRowProps {
   log?: HabitLog;
   streak: number;
   dateKey: string;
+  prayerCity?: PrayerCityId;
   manualSortEnabled: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
@@ -62,6 +67,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
   log,
   streak,
   dateKey,
+  prayerCity = 'cairo',
   manualSortEnabled,
   canMoveUp,
   canMoveDown,
@@ -88,7 +94,8 @@ export const HabitRow: React.FC<HabitRowProps> = ({
   const isIncomplete = evalResult.status === 'incomplete';
 
   const stepAmount = 1;
-  const resolvedTime = resolveHabitTimeForDate(habit, dateKey);
+  const resolvedTime = resolveHabitTimeForDate(habit, dateKey, prayerCity);
+  const cityShortName = (PRAYER_CITIES[prayerCity] ?? PRAYER_CITIES.cairo).label.split('،')[0];
 
   return (
     <div
@@ -196,14 +203,14 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                 className="inline-flex items-center gap-1 tabular-nums"
                 title={
                   resolvedTime.isAutoCairoPrayer
-                    ? 'مضبوط تلقائيًا على مواقيت القاهرة اليومية'
+                    ? `مضبوط تلقائيًا على مواقيت ${cityShortName} اليومية`
                     : undefined
                 }
               >
                 <Clock className="w-3 h-3" />
                 {resolvedTime.timeOfDay}
                 {resolvedTime.isAutoCairoPrayer && (
-                  <span className="text-[10px] opacity-80">(القاهرة)</span>
+                  <span className="text-[10px] opacity-80">({cityShortName})</span>
                 )}
               </span>
             )}

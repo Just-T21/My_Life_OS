@@ -1,6 +1,104 @@
-import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
-import { Habit, PrayerKey } from '../types/domain';
+import {
+  CalculationMethod,
+  CalculationParameters,
+  Coordinates,
+  Madhab,
+  PrayerTimes,
+} from 'adhan';
+import { Habit, PrayerCityId, PrayerKey, PrayerTiming } from '../types/domain';
 import { getTodayKey, parseDateKey } from './date';
+
+export interface PrayerCityConfig {
+  id: PrayerCityId;
+  label: string;
+  lat: number;
+  lng: number;
+  timeZone: string;
+  method: () => CalculationParameters;
+}
+
+export const PRAYER_CITIES: Record<PrayerCityId, PrayerCityConfig> = {
+  cairo: {
+    id: 'cairo',
+    label: 'القاهرة، مصر',
+    lat: 30.0444,
+    lng: 31.2357,
+    timeZone: 'Africa/Cairo',
+    method: () => CalculationMethod.Egyptian(),
+  },
+  alexandria: {
+    id: 'alexandria',
+    label: 'الإسكندرية، مصر',
+    lat: 31.2001,
+    lng: 29.9187,
+    timeZone: 'Africa/Cairo',
+    method: () => CalculationMethod.Egyptian(),
+  },
+  mansoura: {
+    id: 'mansoura',
+    label: 'المنصورة، مصر',
+    lat: 31.0409,
+    lng: 31.3785,
+    timeZone: 'Africa/Cairo',
+    method: () => CalculationMethod.Egyptian(),
+  },
+  asyut: {
+    id: 'asyut',
+    label: 'أسيوط، مصر',
+    lat: 27.1809,
+    lng: 31.1837,
+    timeZone: 'Africa/Cairo',
+    method: () => CalculationMethod.Egyptian(),
+  },
+  makkah: {
+    id: 'makkah',
+    label: 'مكة المكرمة',
+    lat: 21.3891,
+    lng: 39.8579,
+    timeZone: 'Asia/Riyadh',
+    method: () => CalculationMethod.UmmAlQura(),
+  },
+  madinah: {
+    id: 'madinah',
+    label: 'المدينة المنورة',
+    lat: 24.5247,
+    lng: 39.5692,
+    timeZone: 'Asia/Riyadh',
+    method: () => CalculationMethod.UmmAlQura(),
+  },
+  riyadh: {
+    id: 'riyadh',
+    label: 'الرياض',
+    lat: 24.7136,
+    lng: 46.6753,
+    timeZone: 'Asia/Riyadh',
+    method: () => CalculationMethod.UmmAlQura(),
+  },
+  dubai: {
+    id: 'dubai',
+    label: 'دبي',
+    lat: 25.2048,
+    lng: 55.2708,
+    timeZone: 'Asia/Dubai',
+    method: () => CalculationMethod.Dubai(),
+  },
+  amman: {
+    id: 'amman',
+    label: 'عمّان',
+    lat: 31.9454,
+    lng: 35.9284,
+    timeZone: 'Asia/Amman',
+    method: () => CalculationMethod.MuslimWorldLeague(),
+  },
+  kuwait: {
+    id: 'kuwait',
+    label: 'الكويت',
+    lat: 29.3759,
+    lng: 47.9774,
+    timeZone: 'Asia/Kuwait',
+    method: () => CalculationMethod.Kuwait(),
+  },
+};
 
 /** Cairo, Egypt coordinates (30.0444° N, 31.2357° E) */
 export const CAIRO_COORDINATES = new Coordinates(30.0444, 31.2357);
@@ -14,41 +112,47 @@ export interface DailyPrayerTimes {
   isha: string;
 }
 
-const cairoTimeFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Africa/Cairo',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-function formatCairoHHmm(date: Date): string {
-  const parts = cairoTimeFormatter.formatToParts(date);
+function formatHHmmInZone(date: Date, timeZone: string): string {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(date);
   const hour = parts.find((p) => p.type === 'hour')?.value ?? '00';
   const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
   return `${hour === '24' ? '00' : hour}:${minute}`;
 }
 
 /**
- * Calculates daily prayer times for Cairo using the Egyptian General Authority of Survey method
- * (Fajr 19.5°, Isha 17.5°, Standard Asr) and Africa/Cairo timezone (auto-handles DST).
+ * Calculates daily prayer times for a configured city (defaults to Cairo / Egyptian Survey method).
  */
+export function getCityPrayerTimes(
+  dateKey: string = getTodayKey(),
+  cityId: PrayerCityId = 'cairo'
+): DailyPrayerTimes {
+  const city = PRAYER_CITIES[cityId] ?? PRAYER_CITIES.cairo;
+  const date = parseDateKey(dateKey);
+  const params = city.method();
+  params.madhab = Madhab.Shafi;
+
+  const times = new PrayerTimes(new Coordinates(city.lat, city.lng), date, params);
+
+  return {
+    fajr: formatHHmmInZone(times.fajr, city.timeZone),
+    sunrise: formatHHmmInZone(times.sunrise, city.timeZone),
+    dhuhr: formatHHmmInZone(times.dhuhr, city.timeZone),
+    asr: formatHHmmInZone(times.asr, city.timeZone),
+    maghrib: formatHHmmInZone(times.maghrib, city.timeZone),
+    isha: formatHHmmInZone(times.isha, city.timeZone),
+  };
+}
+
 export function getCairoPrayerTimes(
   dateKey: string = getTodayKey()
 ): DailyPrayerTimes {
-  const date = parseDateKey(dateKey);
-  const params = CalculationMethod.Egyptian();
-  params.madhab = Madhab.Shafi;
-
-  const times = new PrayerTimes(CAIRO_COORDINATES, date, params);
-
-  return {
-    fajr: formatCairoHHmm(times.fajr),
-    sunrise: formatCairoHHmm(times.sunrise),
-    dhuhr: formatCairoHHmm(times.dhuhr),
-    asr: formatCairoHHmm(times.asr),
-    maghrib: formatCairoHHmm(times.maghrib),
-    isha: formatCairoHHmm(times.isha),
-  };
+  return getCityPrayerTimes(dateKey, 'cairo');
 }
 
 export const PRAYER_LABELS_AR: Record<PrayerKey, string> = {
@@ -78,13 +182,14 @@ export function detectPrayerKey(
 
 export function resolveHabitTimeForDate(
   habit: Pick<Habit, 'prayerKey' | 'autoPrayerTime' | 'timeOfDay' | 'title'>,
-  dateKey: string = getTodayKey()
+  dateKey: string = getTodayKey(),
+  cityId: PrayerCityId = 'cairo'
 ): { timeOfDay: string | undefined; isAutoCairoPrayer: boolean; prayerKey?: PrayerKey } {
   const prayerKey = detectPrayerKey(habit);
   if (prayerKey && habit.autoPrayerTime !== false) {
-    const cairoTimes = getCairoPrayerTimes(dateKey);
+    const times = getCityPrayerTimes(dateKey, cityId);
     return {
-      timeOfDay: cairoTimes[prayerKey],
+      timeOfDay: times[prayerKey],
       isAutoCairoPrayer: true,
       prayerKey,
     };
@@ -94,4 +199,41 @@ export function resolveHabitTimeForDate(
     isAutoCairoPrayer: false,
     prayerKey,
   };
+}
+
+/**
+ * Infers whether a prayer checked off today at `now` falls within its valid time window ('on_time')
+ * or after its window ended ('late'). Returns undefined if checked before the prayer's start time
+ * or when logging for a non-today date.
+ */
+export function inferPrayerTimingForNow(
+  prayerKey: PrayerKey,
+  dateKey: string,
+  cityId: PrayerCityId = 'cairo',
+  now: Date = new Date()
+): PrayerTiming | undefined {
+  const today = getTodayKey(now);
+  if (dateKey !== today) return undefined;
+
+  const city = PRAYER_CITIES[cityId] ?? PRAYER_CITIES.cairo;
+  const currentHHmm = formatHHmmInZone(now, city.timeZone);
+  const times = getCityPrayerTimes(dateKey, cityId);
+
+  switch (prayerKey) {
+    case 'fajr':
+      if (currentHHmm < times.fajr) return undefined;
+      return currentHHmm < times.sunrise ? 'on_time' : 'late';
+    case 'dhuhr':
+      if (currentHHmm < times.dhuhr) return undefined;
+      return currentHHmm < times.asr ? 'on_time' : 'late';
+    case 'asr':
+      if (currentHHmm < times.asr) return undefined;
+      return currentHHmm < times.maghrib ? 'on_time' : 'late';
+    case 'maghrib':
+      if (currentHHmm < times.maghrib) return undefined;
+      return currentHHmm < times.isha ? 'on_time' : 'late';
+    case 'isha':
+      if (currentHHmm < times.isha) return undefined;
+      return 'on_time';
+  }
 }

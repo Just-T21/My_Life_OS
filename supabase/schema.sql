@@ -80,3 +80,14 @@ grant select, insert, update, delete on
   public.user_settings,
   public.achievements
 to authenticated;
+
+-- Optional: enable instant Realtime sync across PC & Android when both tabs are open
+do $$
+begin
+  alter publication supabase_realtime add table public.habits;
+  alter publication supabase_realtime add table public.habit_logs;
+  alter publication supabase_realtime add table public.habit_library;
+  alter publication supabase_realtime add table public.user_settings;
+exception when duplicate_object then
+  null;
+end $$;

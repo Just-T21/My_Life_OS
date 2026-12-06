@@ -20,6 +20,8 @@ import {
 import {
   detectPrayerKey,
   getCairoPrayerTimes,
+  getCityPrayerTimes,
+  inferPrayerTimingForNow,
   resolveHabitTimeForDate,
 } from '../src/core/domain/prayerTimes';
 import { Habit, HabitLog } from '../src/core/types/domain';
@@ -359,5 +361,19 @@ describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
     expect(insights.soloRate).toBe(50);
     expect(insights.perPrayer.fajr.solo).toBe(1);
     expect(insights.perPrayer.fajr.late).toBe(1);
+  });
+
+  it('infers prayer timing window automatically for today and supports multiple cities', () => {
+    // 2026-12-06 Cairo Fajr ~05:05, Sunrise ~06:36
+    const onTimeFajr = new Date(2026, 11, 6, 5, 30, 0);
+    const lateFajr = new Date(2026, 11, 6, 10, 0, 0);
+
+    expect(inferPrayerTimingForNow('fajr', '2026-12-06', 'cairo', onTimeFajr)).toBe('on_time');
+    expect(inferPrayerTimingForNow('fajr', '2026-12-06', 'cairo', lateFajr)).toBe('late');
+    expect(inferPrayerTimingForNow('fajr', '2026-12-05', 'cairo', onTimeFajr)).toBeUndefined();
+
+    const cairo = getCityPrayerTimes('2026-12-06', 'cairo');
+    const makkah = getCityPrayerTimes('2026-12-06', 'makkah');
+    expect(cairo.fajr).not.toBe(makkah.fajr);
   });
 });

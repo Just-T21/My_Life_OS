@@ -1,4 +1,4 @@
-import { Habit } from '../types/domain';
+import { Habit, PrayerCityId } from '../types/domain';
 import { addDays, diffDays, getDayOfWeek, getTodayKey, getWeekDays } from './date';
 import { resolveHabitTimeForDate } from './prayerTimes';
 
@@ -56,13 +56,14 @@ export function isStrictScheduledHabit(habit: Habit): boolean {
 export function sortHabitsForDisplay(
   habits: Habit[],
   sortMode: 'manual' | 'time',
-  dateKey: string = getTodayKey()
+  dateKey: string = getTodayKey(),
+  cityId: PrayerCityId = 'cairo'
 ): Habit[] {
   const copy = [...habits];
   if (sortMode === 'time') {
     return copy.sort((a, b) => {
-      const aTime = resolveHabitTimeForDate(a, dateKey).timeOfDay || '99:99';
-      const bTime = resolveHabitTimeForDate(b, dateKey).timeOfDay || '99:99';
+      const aTime = resolveHabitTimeForDate(a, dateKey, cityId).timeOfDay || '99:99';
+      const bTime = resolveHabitTimeForDate(b, dateKey, cityId).timeOfDay || '99:99';
       if (aTime !== bTime) {
         return aTime.localeCompare(bTime);
       }

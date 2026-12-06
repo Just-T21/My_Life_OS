@@ -37,6 +37,17 @@ export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 export type PrayerTiming = 'on_time' | 'late';
 export type PrayerCongregation = 'congregation' | 'solo';
+export type PrayerCityId =
+  | 'cairo'
+  | 'alexandria'
+  | 'mansoura'
+  | 'asyut'
+  | 'makkah'
+  | 'madinah'
+  | 'riyadh'
+  | 'dubai'
+  | 'amman'
+  | 'kuwait';
 
 export interface DashboardWidgetConfig {
   id: 'summary' | 'streaks' | 'charts' | 'weekly_monthly' | 'top_bottom' | 'period_comparison';
@@ -129,6 +140,7 @@ export interface UserSettings {
   sortMode: SortMode;
   /** 6 = Saturday, 0 = Sunday, 1 = Monday */
   weekStartsOn: 6 | 0 | 1;
+  prayerCity?: PrayerCityId;
   language: 'ar' | 'en';
   dailySummaryReminderEnabled: boolean;
   dailySummaryReminderTime: string;

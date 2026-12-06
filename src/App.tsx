@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { getTodayKey } from './core/domain/date';
 import { AppProvider, useApp } from './core/state/AppContext';
 import { Habit, HabitLibraryItem } from './core/types/domain';
@@ -23,6 +24,23 @@ const AppShell: React.FC = () => {
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [templateItem, setTemplateItem] = useState<HabitLibraryItem | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
+  const [swRegistration, setSwRegistration] = useState<ServiceWorkerRegistration | null>(null);
+
+  useEffect(() => {
+    const onSwUpdate = (e: Event) => {
+      const custom = e as CustomEvent<ServiceWorkerRegistration>;
+      setSwRegistration(custom.detail ?? null);
+    };
+    window.addEventListener('sw-update-available', onSwUpdate);
+    return () => window.removeEventListener('sw-update-available', onSwUpdate);
+  }, []);
+
+  const applySwUpdate = () => {
+    if (swRegistration?.waiting) {
+      swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    window.location.reload();
+  };
 
   const openCreateHabit = () => {
     setEditingHabit(null);
@@ -97,6 +115,27 @@ const AppShell: React.FC = () => {
       onTabChange={setActiveTab}
       onQuickAdd={openCreateHabit}
     >
+      {swRegistration && (
+        <div
+          className="mb-4 p-3 rounded-xl border flex items-center justify-between gap-3 text-xs"
+          style={{
+            backgroundColor: 'var(--accent-soft)',
+            borderColor: 'var(--accent)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <span className="font-semibold">يتوفر تحديث جديد للتطبيق</span>
+          <button
+            type="button"
+            onClick={applySwUpdate}
+            className="btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>تحديث الآن</span>
+          </button>
+        </div>
+      )}
+
       {activeTab === 'dashboard' && (
         <DashboardView
           selectedDate={selectedDate}

@@ -11,8 +11,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { ACCENT_PALETTES } from '../../core/constants/defaults';
+import { PRAYER_CITIES } from '../../core/domain/prayerTimes';
 import { useApp } from '../../core/state/AppContext';
-import { AccentPalette, BackupPayload } from '../../core/types/domain';
+import { AccentPalette, BackupPayload, PrayerCityId } from '../../core/types/domain';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -110,7 +111,7 @@ export const SettingsView: React.FC = () => {
           <span>المظهر والتفضيلات الشخصية</span>
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
               الاسم في رسالة الترحيب (اختياري)
@@ -150,6 +151,32 @@ export const SettingsView: React.FC = () => {
               <option value={6}>السبت</option>
               <option value={0}>الأحد</option>
               <option value={1}>الإثنين</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+              مدينة مواقيت الصلاة
+            </label>
+            <select
+              value={settings.prayerCity ?? 'cairo'}
+              onChange={(e) =>
+                void updateSettings({
+                  prayerCity: e.target.value as PrayerCityId,
+                })
+              }
+              className="w-full px-3.5 py-2 rounded-xl text-sm border outline-none"
+              style={{
+                backgroundColor: 'var(--bg-app)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {(Object.keys(PRAYER_CITIES) as PrayerCityId[]).map((cid) => (
+                <option key={cid} value={cid}>
+                  {PRAYER_CITIES[cid].label}
+                </option>
+              ))}
             </select>
           </div>
         </div>

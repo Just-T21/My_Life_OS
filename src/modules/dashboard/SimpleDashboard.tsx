@@ -63,6 +63,7 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
 
   const [detailHabit, setDetailHabit] = useState<Habit | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [listFilter, setListFilter] = useState<'all' | 'remaining'>('all');
 
   const today = getTodayKey();
   const isToday = selectedDate === today;
@@ -70,8 +71,21 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
 
   const dueHabits = useMemo(() => {
     const filtered = habits.filter((h) => isHabitDueOnDate(h, selectedDate));
-    return sortHabitsForDisplay(filtered, settings.sortMode, selectedDate);
-  }, [habits, selectedDate, settings.sortMode]);
+    return sortHabitsForDisplay(
+      filtered,
+      settings.sortMode,
+      selectedDate,
+      settings.prayerCity ?? 'cairo'
+    );
+  }, [habits, selectedDate, settings.prayerCity, settings.sortMode]);
+
+  const displayedHabits = useMemo(() => {
+    if (listFilter === 'all') return dueHabits;
+    return dueHabits.filter((h) => {
+      const log = logIndex.get(`${h.id}_${selectedDate}`);
+      return !log || (log.status !== 'completed' && log.status !== 'skipped');
+    });
+  }, [dueHabits, listFilter, logIndex, selectedDate]);
 
   const summary = useMemo(
     () => getDailySummary(habits, logIndex, selectedDate),
@@ -268,7 +282,44 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {dueHabits.length > 0 && (
+            <div
+              className="inline-flex p-0.5 rounded-xl border"
+              style={{
+                borderColor: 'var(--border-color)',
+                backgroundColor: 'var(--bg-surface)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setListFilter('all')}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor:
+                    listFilter === 'all' ? 'var(--accent-soft)' : 'transparent',
+                  color:
+                    listFilter === 'all' ? 'var(--accent)' : 'var(--text-muted)',
+                }}
+              >
+                الكل
+              </button>
+              <button
+                type="button"
+                onClick={() => setListFilter('remaining')}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer tabular-nums"
+                style={{
+                  backgroundColor:
+                    listFilter === 'remaining' ? 'var(--accent-soft)' : 'transparent',
+                  color:
+                    listFilter === 'remaining' ? 'var(--accent)' : 'var(--text-muted)',
+                }}
+              >
+                المتبقية ({summary.remainingCount})
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={toggleSortMode}
@@ -341,9 +392,29 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
             </>
           }
         />
+      ) : displayedHabits.length === 0 ? (
+        <EmptyState
+          icon={<ListChecks className="w-6 h-6" />}
+          title="أنجزت كل مهام اليوم! 🎉"
+          description="كل العادات والصلوات المستحقة لهذا اليوم مكتملة أو متخطاة."
+          action={
+            <button
+              type="button"
+              onClick={() => setListFilter('all')}
+              className="px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
+              style={{
+                borderColor: 'var(--border-color)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              عرض كل القائمة ({dueHabits.length})
+            </button>
+          }
+        />
       ) : (
         <div className="space-y-2.5">
-          {dueHabits.map((habit, index) => {
+          {displayedHabits.map((habit, index) => {
             const log = logIndex.get(`${habit.id}_${selectedDate}`);
             return (
               <HabitRow
@@ -352,9 +423,10 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
                 log={log}
                 streak={streakSummary.perHabit.get(habit.id) ?? 0}
                 dateKey={selectedDate}
+                prayerCity={settings.prayerCity ?? 'cairo'}
                 manualSortEnabled={settings.sortMode === 'manual'}
                 canMoveUp={index > 0}
-                canMoveDown={index < dueHabits.length - 1}
+                canMoveDown={index < displayedHabits.length - 1}
                 onToggleQuick={() => void toggleQuickCheckIn(habit.id, selectedDate)}
                 onStepValue={(delta) => void stepHabitValue(habit.id, selectedDate, delta)}
                 onUpdatePrayerInsights={(insights) =>

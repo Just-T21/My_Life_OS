@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Flame, Info, Trophy } from 'lucide-react';
+import { Flame, Info, Sparkles, Trophy } from 'lucide-react';
 import {
   buildLogIndex,
   computeHabitAnalytics,
@@ -68,6 +68,42 @@ export const AnalyticsView: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* Smart Executive Summary */}
+      {habits.length > 0 && (
+        <div className="card-surface p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+            <Sparkles className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            <span>ملخص الأداء السريع</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-3 rounded-xl" style={{ backgroundColor: 'var(--bg-app)' }}>
+              <div style={{ color: 'var(--text-muted)' }}>معدل الالتزام (آخر 30 يومًا)</div>
+              <div className="text-base font-bold mt-1 tabular-nums" style={{ color: 'var(--accent)' }}>
+                {overall.adherenceRate}%
+                <span className="text-[11px] font-medium mr-1.5" style={{ color: 'var(--text-muted)' }}>
+                  ({overall.monthlyComparison.deltaPercentagePoints >= 0 ? '+' : ''}
+                  {overall.monthlyComparison.deltaPercentagePoints}% عن الفترة السابقة)
+                </span>
+              </div>
+            </div>
+            <div className="p-3 rounded-xl" style={{ backgroundColor: 'var(--bg-app)' }}>
+              <div style={{ color: 'var(--text-muted)' }}>أعلى عادة التزامًا</div>
+              <div className="text-sm font-bold mt-1 truncate" style={{ color: 'var(--text-primary)' }}>
+                {overall.topHabits[0]
+                  ? `${habits.find((h) => h.id === overall.topHabits[0].habitId)?.title ?? '—'} (${overall.topHabits[0].adherenceRate}%)`
+                  : 'لا توجد بيانات كافية بعد'}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl" style={{ backgroundColor: 'var(--bg-app)' }}>
+              <div style={{ color: 'var(--text-muted)' }}>أفضل سلسلة نشطة / مسجلة</div>
+              <div className="text-sm font-bold mt-1 tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                {overall.bestCurrentStreak} يوم نشط • {overall.bestLongestStreak} أطول سلسلة
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Transparency Box: How Adherence is Calculated */}
       <div

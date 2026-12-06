@@ -223,6 +223,16 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('✓ منفرد')).toHaveAttribute('aria-pressed', 'true');
     });
 
+    // Test "Remaining Only" filter when all tasks are completed
+    fireEvent.click(screen.getByText('المتبقية (0)'));
+    await waitFor(() => {
+      expect(screen.getByText('أنجزت كل مهام اليوم! 🎉')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('عرض كل القائمة (1)'));
+    await waitFor(() => {
+      expect(screen.getByText('صلاة الفجر')).toBeInTheDocument();
+    });
+
     // Navigate to Calendar & Analytics
     fireEvent.click(screen.getAllByText('التقويم')[0]);
     await waitFor(() => {

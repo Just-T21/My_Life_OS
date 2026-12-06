@@ -15,6 +15,14 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
 }) => {
   if (insights.totalCompletedPrayers === 0) return null;
 
+  const topSoloPrayers = PRAYER_ORDER.filter((k) => insights.perPrayer[k].solo > 0)
+    .sort((a, b) => insights.perPrayer[b].solo - insights.perPrayer[a].solo)
+    .slice(0, 2);
+
+  const topLatePrayers = PRAYER_ORDER.filter((k) => insights.perPrayer[k].late > 0)
+    .sort((a, b) => insights.perPrayer[b].late - insights.perPrayer[a].late)
+    .slice(0, 2);
+
   return (
     <div className="card-surface p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -157,6 +165,36 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
           );
         })}
       </div>
+
+      {(topSoloPrayers.length > 0 || topLatePrayers.length > 0) && (
+        <div
+          className="p-3 rounded-xl text-xs space-y-1"
+          style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-secondary)' }}
+        >
+          {topSoloPrayers.length > 0 && (
+            <div>
+              • أكثر صلاة تكررت <strong>منفردًا</strong>:{' '}
+              {topSoloPrayers
+                .map(
+                  (k) =>
+                    `${PRAYER_LABELS_AR[k]} (${insights.perPrayer[k].solo})`
+                )
+                .join('، ')}
+            </div>
+          )}
+          {topLatePrayers.length > 0 && (
+            <div>
+              • أكثر صلاة صُلّيت <strong>بعد الوقت</strong>:{' '}
+              {topLatePrayers
+                .map(
+                  (k) =>
+                    `${PRAYER_LABELS_AR[k]} (${insights.perPrayer[k].late})`
+                )
+                .join('، ')}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

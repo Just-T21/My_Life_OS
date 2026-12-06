@@ -1,4 +1,10 @@
-const CACHE_NAME = 'my-life-os-v1';
+const CACHE_NAME = 'my-life-os-v2';
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -79,6 +79,7 @@ export function createDefaultSettings(): UserSettings {
     dashboardMode: 'simple',
     sortMode: 'manual',
     weekStartsOn: 6,
+    prayerCity: 'cairo',
     language: 'ar',
     dailySummaryReminderEnabled: false,
     dailySummaryReminderTime: '21:00',
