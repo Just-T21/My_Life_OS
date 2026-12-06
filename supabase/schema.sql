@@ -71,15 +71,15 @@ drop policy if exists "Users manage own achievements" on public.achievements;
 create policy "Users manage own achievements" on public.achievements
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
--- Ensure authenticated users have table privileges (required alongside RLS)
-grant usage on schema public to anon, authenticated;
+-- Ensure authenticated and service_role users have table privileges (required alongside RLS & Edge Functions)
+grant usage on schema public to anon, authenticated, service_role;
 grant select, insert, update, delete on
   public.habits,
   public.habit_logs,
   public.habit_library,
   public.user_settings,
   public.achievements
-to authenticated;
+to authenticated, service_role;
 
 create table if not exists public.push_subscriptions (
   id text primary key,
@@ -99,7 +99,7 @@ drop policy if exists "Users manage own push subscriptions" on public.push_subsc
 create policy "Users manage own push subscriptions" on public.push_subscriptions
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
-grant select, insert, update, delete on public.push_subscriptions to authenticated;
+grant select, insert, update, delete on public.push_subscriptions to authenticated, service_role;
 
 -- Optional: enable instant Realtime sync across PC & Android when both tabs are open
 do $$
