@@ -535,6 +535,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                   prayerTiming: log?.prayerTiming === 'on_time' ? undefined : 'on_time',
                 })
               }
+              aria-pressed={log?.prayerTiming === 'on_time'}
               className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
               style={{
                 backgroundColor:
@@ -554,6 +555,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                   prayerTiming: log?.prayerTiming === 'late' ? undefined : 'late',
                 })
               }
+              aria-pressed={log?.prayerTiming === 'late'}
               className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
               style={{
                 backgroundColor:
@@ -578,6 +580,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                     log?.prayerCongregation === 'congregation' ? undefined : 'congregation',
                 })
               }
+              aria-pressed={log?.prayerCongregation === 'congregation'}
               className="px-2.5 py-1 rounded-lg font-medium border cursor-pointer transition-colors"
               style={{
                 backgroundColor:

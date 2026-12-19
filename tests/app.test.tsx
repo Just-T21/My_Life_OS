@@ -611,4 +611,75 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('لم تُسجّل')).toBeInTheDocument();
     });
   });
+
+  it('persists prayer timing and solo/congregation updates across remount (refresh)', async () => {
+    const today = getTodayKey();
+    await sharedMemAdapter.saveHabit({
+      id: 'h_dhuhr_persist',
+      title: 'صلاة الظهر',
+      description: '',
+      kind: 'habit',
+      type: 'boolean',
+      category: 'worship',
+      icon: 'Sun',
+      color: '#0f766e',
+      targetValue: 1,
+      targetUnit: 'مرة',
+      scheduleType: 'daily',
+      scheduleDays: [],
+      weeklyTarget: 7,
+      customIntervalDays: 1,
+      startDate: today,
+      prayerKey: 'dhuhr',
+      autoPrayerTime: true,
+      reminderEnabled: false,
+      sortOrder: 0,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    // Start with an initially "late" completed log (as inferred when checked off at night)
+    await sharedMemAdapter.saveLog({
+      id: `h_dhuhr_persist_${today}`,
+      habitId: 'h_dhuhr_persist',
+      date: today,
+      status: 'completed',
+      value: 1,
+      targetSnapshot: 1,
+      prayerTiming: 'late',
+      updatedAt: new Date().toISOString(),
+    });
+
+    const { unmount } = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('صلاة الظهر')).toBeInTheDocument();
+    });
+
+    // User switches timing to "في وقتها" and performance to "منفرد"
+    fireEvent.click(screen.getByRole('button', { name: 'في وقتها' }));
+    fireEvent.click(screen.getByRole('button', { name: 'منفرد' }));
+
+    await waitFor(async () => {
+      const { logs } = await sharedMemAdapter.loadAll();
+      const saved = logs.find((l) => l.id === `h_dhuhr_persist_${today}`);
+      expect(saved?.prayerTiming).toBe('on_time');
+      expect(saved?.prayerCongregation).toBe('solo');
+    });
+
+    // Simulate full browser refresh (unmount + remount)
+    unmount();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('صلاة الظهر')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'في وقتها' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(screen.getByRole('button', { name: '✓ منفرد' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+    });
+  });
 });

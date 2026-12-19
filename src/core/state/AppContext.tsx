@@ -218,6 +218,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [error, setError] = useState<string | null>(null);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<HabitLog[]>([]);
+  const logsRef = useRef<HabitLog[]>([]);
   const [dailyReviews, setDailyReviews] = useState<DailyReview[]>([]);
   const [library, setLibrary] = useState<HabitLibraryItem[]>([]);
   const [settings, setSettings] = useState<UserSettings>(createDefaultSettings);
@@ -261,6 +262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { habitLogs, dailyReviews: extractedReviews } =
       extractDailyReviewsFromLogs(snapshot.logs);
     setHabits(snapshot.habits);
+    logsRef.current = habitLogs;
     setLogs(habitLogs);
     setDailyReviews(extractedReviews);
     setLibrary(snapshot.library);
@@ -487,7 +489,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteHabit = useCallback(
     async (id: string) => {
       setHabits((prev) => prev.filter((h) => h.id !== id));
-      setLogs((prev) => prev.filter((l) => l.habitId !== id));
+      const nextLogs = logsRef.current.filter((l) => l.habitId !== id);
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
       await activeAdapter.deleteHabit(id);
       notify('تم حذف العادة');
     },
@@ -551,13 +555,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const logId = `${habitId}_${dateKey}`;
 
       if (status === 'unlogged') {
-        const nextLogs = logs.filter((l) => l.id !== logId);
+        const nextLogs = logsRef.current.filter((l) => l.id !== logId);
+        logsRef.current = nextLogs;
         setLogs(nextLogs);
         await activeAdapter.deleteLog(logId);
         return;
       }
 
-      const existing = logs.find((l) => l.id === logId);
+      const currentLogs = logsRef.current;
+      const existing = currentLogs.find((l) => l.id === logId);
       const targetSnapshot =
         existing?.targetSnapshot !== undefined
           ? existing.targetSnapshot
@@ -589,9 +595,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       const nextLogs = existing
-        ? logs.map((l) => (l.id === logId ? newLog : l))
-        : [...logs, newLog];
+        ? currentLogs.map((l) => (l.id === logId ? newLog : l))
+        : [...currentLogs, newLog];
 
+      logsRef.current = nextLogs;
       setLogs(nextLogs);
       await activeAdapter.saveLog(newLog);
       await syncAchievementsAfterChange(
@@ -605,7 +612,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       achievements,
       activeAdapter,
       habits,
-      logs,
       settings.weekStartsOn,
       syncAchievementsAfterChange,
     ]
@@ -615,7 +621,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (habitId: string, dateKey: string) => {
       const habit = habits.find((h) => h.id === habitId);
       if (!habit) return;
-      const existing = logs.find((l) => l.id === `${habitId}_${dateKey}`);
+      const existing = logsRef.current.find((l) => l.id === `${habitId}_${dateKey}`);
       if (existing && existing.status === 'completed') {
         await checkInHabit(habitId, dateKey, 'unlogged');
       } else {
@@ -644,21 +650,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
     },
-    [checkInHabit, habits, logs, settings.prayerCity]
+    [checkInHabit, habits, settings.prayerCity]
   );
 
   const stepHabitValue = useCallback(
     async (habitId: string, dateKey: string, delta: number) => {
       const habit = habits.find((h) => h.id === habitId);
       if (!habit) return;
-      const existing = logs.find((l) => l.id === `${habitId}_${dateKey}`);
+      const existing = logsRef.current.find((l) => l.id === `${habitId}_${dateKey}`);
       const currentVal = existing?.value ?? 0;
       const nextVal = Math.max(0, currentVal + delta);
       const target = existing?.targetSnapshot ?? habit.targetValue;
       const nextStatus = computeStatusFromValue(habit, nextVal, target);
       await checkInHabit(habitId, dateKey, nextStatus, nextVal);
     },
-    [checkInHabit, habits, logs]
+    [checkInHabit, habits]
   );
 
   const updatePrayerInsights = useCallback(
@@ -673,35 +679,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const habit = habits.find((h) => h.id === habitId);
       if (!habit) return;
       const logId = `${habitId}_${dateKey}`;
-      let savedLog: HabitLog | null = null;
+      const currentLogs = logsRef.current;
+      const existing = currentLogs.find((l) => l.id === logId);
+      const newLog: HabitLog = existing
+        ? {
+            ...existing,
+            ...insights,
+            updatedAt: new Date().toISOString(),
+          }
+        : {
+            id: logId,
+            habitId,
+            date: dateKey,
+            status: 'completed',
+            value: 1,
+            targetSnapshot: habit.targetValue,
+            ...insights,
+            updatedAt: new Date().toISOString(),
+          };
+      const nextLogs = existing
+        ? currentLogs.map((l) => (l.id === logId ? newLog : l))
+        : [...currentLogs, newLog];
 
-      setLogs((prev) => {
-        const existing = prev.find((l) => l.id === logId);
-        const newLog: HabitLog = existing
-          ? {
-              ...existing,
-              ...insights,
-              updatedAt: new Date().toISOString(),
-            }
-          : {
-              id: logId,
-              habitId,
-              date: dateKey,
-              status: 'completed',
-              value: 1,
-              targetSnapshot: habit.targetValue,
-              ...insights,
-              updatedAt: new Date().toISOString(),
-            };
-        savedLog = newLog;
-        return existing
-          ? prev.map((l) => (l.id === logId ? newLog : l))
-          : [...prev, newLog];
-      });
-
-      if (savedLog) {
-        await activeAdapter.saveLog(savedLog);
-      }
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
+      await activeAdapter.saveLog(newLog);
     },
     [activeAdapter, habits]
   );
