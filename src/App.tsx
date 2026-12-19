@@ -7,6 +7,7 @@ import { AchievementsView } from './modules/achievements/AchievementsView';
 import { AnalyticsView } from './modules/analytics/AnalyticsView';
 import { WelcomeAuthScreen } from './modules/auth/WelcomeAuthScreen';
 import { CalendarView } from './modules/calendar/CalendarView';
+import { DailyReviewView } from './modules/daily-review/DailyReviewView';
 import { DashboardView } from './modules/dashboard/DashboardView';
 import { HabitFormModal } from './modules/habits/HabitFormModal';
 import { HabitsManagerModal } from './modules/habits/HabitsManagerModal';
@@ -146,6 +147,7 @@ const AppShell: React.FC = () => {
           onOpenManager={() => setManagerOpen(true)}
         />
       )}
+      {activeTab === 'daily_review' && <DailyReviewView />}
       {activeTab === 'calendar' && <CalendarView />}
       {activeTab === 'analytics' && <AnalyticsView />}
       {activeTab === 'library' && (

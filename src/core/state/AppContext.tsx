@@ -16,11 +16,16 @@ import { evaluateAchievements } from '../domain/achievements';
 import { getTodayKey } from '../domain/date';
 import { computeStatusFromValue } from '../domain/evaluation';
 import {
+  calculateSleepHours,
+  extractDailyReviewsFromLogs,
+  toDailyReviewLog,
+} from '../domain/dailyReview';
+import {
   detectPrayerKey,
   inferPrayerTimingForNow,
   isDuhaHabit,
 } from '../domain/prayerTimes';
-import { StorageAdapter } from '../storage/adapter';
+import { AppDataSnapshot, StorageAdapter } from '../storage/adapter';
 import {
   createLocalStorageAdapter,
   createSupabaseAdapterIfConfigured,
@@ -32,6 +37,8 @@ import {
   AchievementUnlock,
   BackupPayload,
   CheckInStatus,
+  DAILY_REVIEW_HABIT_ID,
+  DailyReview,
   Habit,
   HabitLibraryItem,
   HabitLog,
@@ -65,6 +72,7 @@ interface AppContextValue {
   exitGuestMode: () => void;
   habits: Habit[];
   logs: HabitLog[];
+  dailyReviews: DailyReview[];
   library: HabitLibraryItem[];
   settings: UserSettings;
   achievements: AchievementUnlock[];
@@ -113,6 +121,10 @@ interface AppContextValue {
   syncCloudNow: () => Promise<void>;
   uploadLocalToCloud: () => Promise<void>;
   getSupabaseClient: () => SupabaseClient | null;
+  saveDailyReview: (
+    input: Omit<DailyReview, 'id' | 'updatedAt' | 'sleepHours'> & { date: string }
+  ) => Promise<DailyReview>;
+  deleteDailyReview: (dateKey: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -183,6 +195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [error, setError] = useState<string | null>(null);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<HabitLog[]>([]);
+  const [dailyReviews, setDailyReviews] = useState<DailyReview[]>([]);
   const [library, setLibrary] = useState<HabitLibraryItem[]>([]);
   const [settings, setSettings] = useState<UserSettings>(createDefaultSettings);
   const [achievements, setAchievements] = useState<AchievementUnlock[]>([]);
@@ -220,6 +233,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [settings.theme, settings.accentColor, settings.fontFamily, settings.language]);
 
+  const applySnapshot = useCallback((snapshot: AppDataSnapshot) => {
+    const { habitLogs, dailyReviews: extractedReviews } =
+      extractDailyReviewsFromLogs(snapshot.logs);
+    setHabits(snapshot.habits);
+    setLogs(habitLogs);
+    setDailyReviews(extractedReviews);
+    setLibrary(snapshot.library);
+    setSettings(snapshot.settings);
+    setAchievements(snapshot.achievements);
+  }, []);
+
   // Track online/offline connectivity and flush outbox automatically on reconnect
   useEffect(() => {
     const handleOnline = () => {
@@ -231,11 +255,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             notify(`تمت مزامنة ${flushed} تغييرات مع السحابة تلقائيًا`);
           }
           return offlineCloud.loadAll().then((snapshot) => {
-            setHabits(snapshot.habits);
-            setLogs(snapshot.logs);
-            setLibrary(snapshot.library);
-            setSettings(snapshot.settings);
-            setAchievements(snapshot.achievements);
+            applySnapshot(snapshot);
           });
         }).catch(() => {});
       }
@@ -248,25 +268,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [cloudAuth.connected, notify]);
+  }, [applySnapshot, cloudAuth.connected, notify]);
 
-  const hydrateFromAdapter = useCallback(async (adapter: StorageAdapter) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const snapshot = await adapter.loadAll();
-      setHabits(snapshot.habits);
-      setLogs(snapshot.logs);
-      setLibrary(snapshot.library);
-      setSettings(snapshot.settings);
-      setAchievements(snapshot.achievements);
-    } catch (err) {
-      const msg = extractErrorMessage(err, 'تعذر تحميل البيانات المحفوظة');
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const hydrateFromAdapter = useCallback(
+    async (adapter: StorageAdapter) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const snapshot = await adapter.loadAll();
+        applySnapshot(snapshot);
+      } catch (err) {
+        const msg = extractErrorMessage(err, 'تعذر تحميل البيانات المحفوظة');
+        setError(msg);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applySnapshot]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -285,11 +304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               connected: true,
             });
             setActiveAdapter(cloudAdapter);
-            setHabits(snapshot.habits);
-            setLogs(snapshot.logs);
-            setLibrary(snapshot.library);
-            setSettings(snapshot.settings);
-            setAchievements(snapshot.achievements);
+            applySnapshot(snapshot);
             setLoading(false);
             return;
           }
@@ -312,7 +327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       mounted = false;
     };
-  }, [getOrCreateCloudAdapter, hydrateFromAdapter, notify]);
+  }, [applySnapshot, getOrCreateCloudAdapter, hydrateFromAdapter, notify]);
 
   const syncAchievementsAfterChange = useCallback(
     async (
@@ -744,25 +759,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const importBackup = useCallback(
     async (payload: BackupPayload) => {
       const snapshot = await activeAdapter.importBackup(payload);
-      setHabits(snapshot.habits);
-      setLogs(snapshot.logs);
-      setLibrary(snapshot.library);
-      setSettings(snapshot.settings);
-      setAchievements(snapshot.achievements);
+      applySnapshot(snapshot);
       notify('تم استيراد النسخة الاحتياطية بنجاح');
     },
-    [activeAdapter, notify]
+    [activeAdapter, applySnapshot, notify]
   );
 
   const clearAllData = useCallback(async () => {
     const snapshot = await activeAdapter.clearAll();
-    setHabits(snapshot.habits);
-    setLogs(snapshot.logs);
-    setLibrary(snapshot.library);
-    setSettings(snapshot.settings);
-    setAchievements(snapshot.achievements);
+    applySnapshot(snapshot);
     notify('تم مسح جميع البيانات وإعادة ضبط التطبيق', 'info');
-  }, [activeAdapter, notify]);
+  }, [activeAdapter, applySnapshot, notify]);
 
   const hydrateCloudOrMigrateLocal = useCallback(
     async (supa: SupabaseStorageAdapter) => {
@@ -772,23 +779,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const localBackup = await localAdapterRef.current.exportBackup();
         if (localBackup.habits.length > 0 || localBackup.logs.length > 0) {
           const migrated = await cloudAdapter.importBackup(localBackup);
-          setHabits(migrated.habits);
-          setLogs(migrated.logs);
-          setLibrary(migrated.library);
-          setSettings(migrated.settings);
-          setAchievements(migrated.achievements);
+          applySnapshot(migrated);
           notify('تم رفع بياناتك المحلية إلى السحابة تلقائيًا');
           return cloudAdapter;
         }
       }
-      setHabits(cloudSnapshot.habits);
-      setLogs(cloudSnapshot.logs);
-      setLibrary(cloudSnapshot.library);
-      setSettings(cloudSnapshot.settings);
-      setAchievements(cloudSnapshot.achievements);
+      applySnapshot(cloudSnapshot);
       return cloudAdapter;
     },
-    [getOrCreateCloudAdapter, notify]
+    [applySnapshot, getOrCreateCloudAdapter, notify]
   );
 
   // Auto-refresh on tab focus + live Supabase Realtime subscription
@@ -798,11 +797,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const refreshFromCloud = () => {
       void activeAdapter.loadAll().then((snapshot) => {
-        setHabits(snapshot.habits);
-        setLogs(snapshot.logs);
-        setLibrary(snapshot.library);
-        setSettings(snapshot.settings);
-        setAchievements(snapshot.achievements);
+        applySnapshot(snapshot);
       }).catch(() => {});
     };
 
@@ -963,17 +958,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cloudAdapter = getOrCreateCloudAdapter(supa);
     const localBackup = await localAdapterRef.current.exportBackup();
     const migrated = await cloudAdapter.importBackup(localBackup);
-    setHabits(migrated.habits);
-    setLogs(migrated.logs);
-    setLibrary(migrated.library);
-    setSettings(migrated.settings);
-    setAchievements(migrated.achievements);
+    applySnapshot(migrated);
     notify('تم رفع البيانات المحلية إلى السحابة');
-  }, [cloudAuth.connected, getOrCreateCloudAdapter, notify]);
+  }, [applySnapshot, cloudAuth.connected, getOrCreateCloudAdapter, notify]);
 
   const getSupabaseClient = useCallback(() => {
     return supabaseAdapterRef.current?.getClient() ?? null;
   }, []);
+
+  const saveDailyReview = useCallback(
+    async (
+      input: Omit<DailyReview, 'id' | 'updatedAt' | 'sleepHours'> & {
+        date: string;
+      }
+    ) => {
+      const id = `${DAILY_REVIEW_HABIT_ID}_${input.date}`;
+      const review: DailyReview = {
+        ...input,
+        id,
+        sleepHours: calculateSleepHours(input.bedTime, input.wakeTime),
+        reflectionNote: input.reflectionNote?.trim() || undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      setDailyReviews((prev) => {
+        const next = prev.filter((r) => r.date !== review.date);
+        return [review, ...next].sort((a, b) => b.date.localeCompare(a.date));
+      });
+      await activeAdapter.saveLog(toDailyReviewLog(review));
+      notify('تم حفظ المراجعة اليومية بنجاح');
+      return review;
+    },
+    [activeAdapter, notify]
+  );
+
+  const deleteDailyReview = useCallback(
+    async (dateKey: string) => {
+      const id = `${DAILY_REVIEW_HABIT_ID}_${dateKey}`;
+      setDailyReviews((prev) => prev.filter((r) => r.date !== dateKey));
+      await activeAdapter.deleteLog(id);
+      notify('تم حذف مراجعة هذا اليوم', 'info');
+    },
+    [activeAdapter, notify]
+  );
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -988,6 +1014,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       exitGuestMode,
       habits,
       logs,
+      dailyReviews,
       library,
       settings,
       achievements,
@@ -1016,6 +1043,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncCloudNow,
       uploadLocalToCloud,
       getSupabaseClient,
+      saveDailyReview,
+      deleteDailyReview,
     }),
     [
       achievements,
@@ -1024,6 +1053,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearAllData,
       cloudAuth,
       createHabit,
+      dailyReviews,
+      deleteDailyReview,
       deleteHabit,
       deleteLibraryItem,
       dismissToast,
@@ -1043,6 +1074,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pendingSyncCount,
       reorderHabits,
       resetLibraryDefaults,
+      saveDailyReview,
       saveLibraryItem,
       settings,
       signInCloud,

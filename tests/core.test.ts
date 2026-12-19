@@ -29,6 +29,13 @@ import {
 import { OfflineFirstCloudAdapter } from '../src/core/storage/offlineFirstCloud';
 import { SyncMutation } from '../src/core/storage/indexedDb';
 import { getWebPushSupport } from '../src/core/notifications/webPush';
+import {
+  calculateSleepHours,
+  deriveOverallMoodFromPeriods,
+  evaluateObjectiveDayPerformance,
+  extractDailyReviewsFromLogs,
+  toDailyReviewLog,
+} from '../src/core/domain/dailyReview';
 import { Habit, HabitLog } from '../src/core/types/domain';
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
@@ -498,5 +505,86 @@ describe('Offline-First Cloud Sync Queue', () => {
 describe('Web Push Notification Helpers', () => {
   it('returns unsupported cleanly in non-browser / jsdom environments lacking PushManager', () => {
     expect(getWebPushSupport()).toBe('unsupported');
+  });
+});
+
+describe('Daily Review: Sleep, Mood & Anti-Underestimation Engine', () => {
+  it('calculates sleep hours accurately across midnight and daytime naps', () => {
+    expect(calculateSleepHours('23:30', '07:00')).toBe(7.5);
+    expect(calculateSleepHours('02:00', '09:30')).toBe(7.5);
+    expect(calculateSleepHours('14:00', '15:30')).toBe(1.5);
+    expect(calculateSleepHours(undefined, '08:00')).toBeUndefined();
+  });
+
+  it('derives overall mood from expanded day periods and separates reviews from habit logs', () => {
+    expect(
+      deriveOverallMoodFromPeriods({ morning: 'great', evening: 'neutral' })
+    ).toBe('good');
+
+    const reviewLog = toDailyReviewLog({
+      id: '__daily_review__2026-12-19',
+      date: '2026-12-19',
+      bedTime: '01:00',
+      wakeTime: '08:30',
+      sleepHours: 7.5,
+      overallMood: 'good',
+      selfRating: 6,
+      updatedAt: '2026-12-19T10:00:00.000Z',
+    });
+    const normalLog = makeLog({ habitId: 'h1', date: '2026-12-19' });
+    const split = extractDailyReviewsFromLogs([normalLog, reviewLog]);
+    expect(split.habitLogs).toHaveLength(1);
+    expect(split.dailyReviews).toHaveLength(1);
+    expect(split.dailyReviews[0].sleepHours).toBe(7.5);
+  });
+
+  it('flags self-underestimation when actual habit, prayer, and sleep-resilience data outperform user rating', () => {
+    const prayerHabit = makeHabit({
+      id: 'h_fajr',
+      title: 'صلاة الفجر',
+      prayerKey: 'fajr',
+      startDate: '2026-12-01',
+    });
+    const workHabit = makeHabit({
+      id: 'h_work',
+      title: 'مذاكرة',
+      startDate: '2026-12-01',
+    });
+    const logs: HabitLog[] = [
+      // Prior active baseline around 50%
+      makeLog({ habitId: 'h_fajr', date: '2026-12-17', status: 'completed' }),
+      makeLog({ habitId: 'h_work', date: '2026-12-17', status: 'incomplete' }),
+      makeLog({ habitId: 'h_fajr', date: '2026-12-18', status: 'completed' }),
+      makeLog({ habitId: 'h_work', date: '2026-12-18', status: 'incomplete' }),
+      // Today: 100% completed, Fajr on time, despite only 5h sleep
+      makeLog({
+        habitId: 'h_fajr',
+        date: '2026-12-19',
+        status: 'completed',
+        prayerTiming: 'on_time',
+      }),
+      makeLog({ habitId: 'h_work', date: '2026-12-19', status: 'completed' }),
+    ];
+
+    const analysis = evaluateObjectiveDayPerformance({
+      dateKey: '2026-12-19',
+      habits: [prayerHabit, workHabit],
+      logs,
+      review: {
+        id: '__daily_review__2026-12-19',
+        date: '2026-12-19',
+        bedTime: '02:00',
+        wakeTime: '07:00',
+        sleepHours: 5,
+        selfRating: 4,
+        updatedAt: '2026-12-19T22:00:00.000Z',
+      },
+    });
+
+    expect(analysis.hasHabitsData).toBe(true);
+    expect(analysis.verdict).toBe('underestimated');
+    expect(analysis.objectiveScore).toBeGreaterThanOrEqual(9);
+    expect(analysis.gap).toBeGreaterThanOrEqual(5);
+    expect(analysis.evidences.some((e) => e.includes('5 ساعات فقط'))).toBe(true);
   });
 });

@@ -38,6 +38,28 @@ export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 export type PrayerTiming = 'on_time' | 'late';
 export type PrayerCongregation = 'congregation' | 'solo';
+export type MoodLevel = 'great' | 'good' | 'neutral' | 'stressed' | 'tired';
+export type DayPeriodKey = 'morning' | 'afternoon' | 'evening';
+
+export interface DailyReview {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:mm */
+  bedTime?: string;
+  /** HH:mm */
+  wakeTime?: string;
+  /** Computed automatically from bedTime and wakeTime */
+  sleepHours?: number;
+  overallMood?: MoodLevel;
+  moodPeriods?: Partial<Record<DayPeriodKey, MoodLevel>>;
+  /** User's subjective rating 1..10 */
+  selfRating?: number;
+  reflectionNote?: string;
+  updatedAt: string;
+}
+
+export const DAILY_REVIEW_HABIT_ID = '__daily_review__';
 export type PrayerCityId =
   | 'cairo'
   | 'alexandria'
@@ -108,6 +130,8 @@ export interface HabitLog {
   prayerTiming?: PrayerTiming;
   /** Optional insight for prayer habits (never penalizes score) */
   prayerCongregation?: PrayerCongregation;
+  /** Embedded payload when habitId === DAILY_REVIEW_HABIT_ID */
+  dailyReview?: DailyReview;
   note?: string;
   updatedAt: string;
 }

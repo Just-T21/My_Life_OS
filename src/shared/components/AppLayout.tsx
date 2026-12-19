@@ -5,6 +5,7 @@ import {
   BookMarked,
   CalendarDays,
   CheckSquare,
+  ClipboardCheck,
   Cloud,
   CloudOff,
   HardDrive,
@@ -18,6 +19,7 @@ import { useApp } from '../../core/state/AppContext';
 
 export type AppTab =
   | 'dashboard'
+  | 'daily_review'
   | 'calendar'
   | 'analytics'
   | 'library'
@@ -31,8 +33,14 @@ interface AppLayoutProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS: { id: AppTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+const NAV_ITEMS: {
+  id: AppTab;
+  label: string;
+  mobileLabel?: string;
+  icon: React.FC<{ className?: string }>;
+}[] = [
   { id: 'dashboard', label: 'اليوم', icon: CheckSquare },
+  { id: 'daily_review', label: 'المراجعة اليومية', mobileLabel: 'المراجعة', icon: ClipboardCheck },
   { id: 'calendar', label: 'التقويم', icon: CalendarDays },
   { id: 'analytics', label: 'التحليلات', icon: BarChart3 },
   { id: 'library', label: 'المكتبة', icon: BookMarked },
@@ -228,7 +236,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
       {/* Mobile Bottom Nav */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-6 px-1 py-1.5 backdrop-blur-md"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-7 px-1 py-1.5 backdrop-blur-md"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg-surface) 95%, transparent)',
           borderColor: 'var(--border-color)',
@@ -250,7 +258,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               }}
             >
               <Icon className="w-4 h-4" />
-              <span>{item.label}</span>
+              <span>{item.mobileLabel ?? item.label}</span>
             </button>
           );
         })}

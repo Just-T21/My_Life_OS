@@ -328,4 +328,71 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('لا توجد مهام متبقية لليوم 🎉')).toBeInTheDocument();
     });
   });
+
+  it('supports Daily Review sleep, expandable mood periods, 1-10 rating, anti-underestimation analysis, and persistence', async () => {
+    const { unmount } = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('ابدأ ببناء يومك بهدوء')).toBeInTheDocument();
+    });
+
+    // Create & complete a habit today so objective day analysis has real activity
+    fireEvent.click(screen.getAllByText('إضافة عادة أو مهمة')[0]);
+    fireEvent.change(
+      screen.getByPlaceholderText('مثال: صلاة الفجر، مذاكرة 20 دقيقة، قراءة 5 صفحات...'),
+      { target: { value: 'ورد يومي' } }
+    );
+    fireEvent.click(screen.getByText('إضافة للقائمة'));
+    await waitFor(() => {
+      expect(screen.getByText('ورد يومي')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByLabelText('تسجيل ورد يومي'));
+    await waitFor(() => {
+      expect(screen.getByText('100%')).toBeInTheDocument();
+    });
+
+    // Open Daily Review page
+    fireEvent.click(screen.getAllByText('المراجعة اليومية')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('تحليل «حقيقة يومك» بالبيانات')).toBeInTheDocument();
+    });
+
+    // Enter sleep & wake times -> calculates 7.5 hours across midnight
+    fireEvent.change(screen.getByLabelText('وقت النوم'), {
+      target: { value: '01:30' },
+    });
+    fireEvent.change(screen.getByLabelText('وقت الاستيقاظ'), {
+      target: { value: '09:00' },
+    });
+    expect(screen.getByText('7.5 ساعة (نوم متوازن)')).toBeInTheDocument();
+
+    // Expand mood by day periods and pick Morning = ممتاز
+    fireEvent.click(screen.getByText('تفصيل المود على مدار اليوم'));
+    fireEvent.click(screen.getByLabelText('الصباح: ممتاز'));
+
+    // Self-rate day 4/10 despite 100% completion -> detects underestimation
+    fireEvent.click(screen.getByLabelText('تقييم 4 من 10'));
+    await waitFor(() => {
+      expect(
+        screen.getByText('أنت تقلّل من قيمة يومك — أداؤك الفعلي أفضل!')
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('حفظ المراجعة اليومية'));
+    await waitFor(() => {
+      expect(screen.getByText('محفوظة لهذا اليوم')).toBeInTheDocument();
+    });
+
+    // Remount and confirm Daily Review persisted cleanly
+    unmount();
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('ورد يومي')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getAllByText('المراجعة اليومية')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('7.5 ساعة (نوم متوازن)')).toBeInTheDocument();
+      expect(screen.getByText('محفوظة لهذا اليوم')).toBeInTheDocument();
+    });
+  });
 });
