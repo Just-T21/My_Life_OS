@@ -40,6 +40,14 @@ export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 export type PrayerTiming = 'on_time' | 'late';
 export type PrayerCongregation = 'congregation' | 'solo';
+
+export type PrayerCatchupResolution =
+  | {
+      type: 'completed';
+      timing: PrayerTiming;
+      congregation?: PrayerCongregation;
+    }
+  | { type: 'missed' };
 export type MoodLevel = 'great' | 'good' | 'neutral' | 'stressed' | 'tired';
 export type DayPeriodKey = 'morning' | 'afternoon' | 'evening';
 
@@ -174,6 +182,7 @@ export interface UserSettings {
   prayerCity?: PrayerCityId;
   timeFormat?: TimeFormat;
   intelligenceMode?: IntelligenceMode;
+  countUnloggedPrayersAsQada?: boolean;
   language: 'ar' | 'en';
   dailySummaryReminderEnabled: boolean;
   dailySummaryReminderTime: string;

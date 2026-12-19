@@ -52,9 +52,12 @@ export const AnalyticsView: React.FC = () => {
     return computePrayerInsights(habits, logs, start, today);
   }, [habits, logs, rangeDays, today]);
 
+  const countUnloggedAsQada = settings.countUnloggedPrayersAsQada ?? false;
+
   const prayerQadaSummary = useMemo(
-    () => computePrayerQadaSummary(habits, logs, today),
-    [habits, logs, today]
+    () =>
+      computePrayerQadaSummary(habits, logs, today, countUnloggedAsQada),
+    [habits, logs, today, countUnloggedAsQada]
   );
 
   const intelligenceMode = settings.intelligenceMode ?? 'classic';
@@ -236,15 +239,20 @@ export const AnalyticsView: React.FC = () => {
       <PrayerInsightsCard
         insights={prayerInsights}
         qada={prayerQadaSummary}
-        onResolveQada={async (habitId, dateKey) => {
+        countUnloggedAsQada={countUnloggedAsQada}
+        onResolveQada={async (habitId, dateKey, timing = 'late', congregation) => {
           await checkInHabit(habitId, dateKey, 'completed', 1, undefined, {
-            prayerTiming: 'late',
+            prayerTiming: timing,
+            ...(congregation ? { prayerCongregation: congregation } : {}),
           });
         }}
         onResolveUnlogged={async (habitId, dateKey, resolution) => {
           if (resolution.type === 'completed') {
             await checkInHabit(habitId, dateKey, 'completed', 1, undefined, {
               prayerTiming: resolution.timing,
+              ...(resolution.congregation
+                ? { prayerCongregation: resolution.congregation }
+                : {}),
             });
           } else {
             await checkInHabit(habitId, dateKey, 'incomplete', 0);

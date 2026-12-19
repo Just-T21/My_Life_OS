@@ -27,7 +27,7 @@ import {
   sortHabitsForDisplay,
 } from '../../core/domain/schedule';
 import { useApp } from '../../core/state/AppContext';
-import { Habit, PrayerTiming } from '../../core/types/domain';
+import { Habit, PrayerCatchupResolution } from '../../core/types/domain';
 import { EmptyState } from '../../shared/components/EmptyState';
 import { CheckInDetailModal } from '../daily-tracking/CheckInDetailModal';
 import { HabitRow } from '../daily-tracking/HabitRow';
@@ -188,11 +188,14 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
   const handleResolveCatchup = async (
     habit: Habit,
     dateKey: string,
-    resolution: { type: 'completed'; timing: PrayerTiming } | { type: 'missed' }
+    resolution: PrayerCatchupResolution
   ) => {
     if (resolution.type === 'completed') {
       await checkInHabit(habit.id, dateKey, 'completed', 1, undefined, {
         prayerTiming: resolution.timing,
+        ...(resolution.congregation
+          ? { prayerCongregation: resolution.congregation }
+          : {}),
       });
     } else {
       await checkInHabit(habit.id, dateKey, 'incomplete', 0);

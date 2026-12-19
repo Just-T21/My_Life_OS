@@ -750,5 +750,23 @@ describe('Prayer Qada Tracker & Recent Unlogged Finder', () => {
     expect(qada.missedByPrayer.asr).toBe(1);
     expect(qada.totalUnloggedPast).toBe(1);
     expect(qada.unloggedPastEntries[0].date).toBe('2026-12-18');
+
+    // Opt-in preference: count past unlogged obligatory prayers automatically in Qada
+    const qadaWithUnlogged = computePrayerQadaSummary(
+      [asr, duha],
+      logs,
+      '2026-12-19',
+      true
+    );
+    expect(qadaWithUnlogged.totalMissed).toBe(2);
+    expect(qadaWithUnlogged.missedByPrayer.asr).toBe(2);
+    expect(qadaWithUnlogged.missedEntries.map((e) => e.source)).toEqual([
+      'unlogged',
+      'missed',
+    ]);
+    // Still flagged as unlogged so catch-up prompt remains functional
+    expect(findRecentUnloggedPrayerDates(asr, logIndex, '2026-12-19', 3)).toEqual([
+      '2026-12-18',
+    ]);
   });
 });

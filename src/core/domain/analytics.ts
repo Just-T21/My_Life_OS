@@ -490,6 +490,7 @@ export interface QadaPrayerEntry {
   prayerKey: PrayerKey;
   title: string;
   date: string;
+  source?: 'missed' | 'unlogged';
 }
 
 export interface PrayerQadaSummary {
@@ -524,13 +525,16 @@ export function findRecentUnloggedPrayerDates(
 }
 
 /**
- * Computes confirmed missed obligatory prayers (status === 'incomplete', excluding Duha)
- * requiring Qada, alongside unlogged obligatory prayers from the last 30 past days.
+ * Computes obligatory prayers (excluding Duha) requiring Qada:
+ * - Confirmed missed prayers (`status === 'incomplete'`), always included.
+ * - Unlogged past prayers (`unloggedPastEntries`), also merged into `missedEntries` / `totalMissed`
+ *   when `countUnloggedAsQada` is enabled (opt-in user preference).
  */
 export function computePrayerQadaSummary(
   habits: Habit[],
   logs: HabitLog[],
-  today: string = getTodayKey()
+  today: string = getTodayKey(),
+  countUnloggedAsQada: boolean = false
 ): PrayerQadaSummary {
   const prayerHabits: Array<{ habit: Habit; prayerKey: PrayerKey }> = [];
   const habitById = new Map<string, { habit: Habit; prayerKey: PrayerKey }>();
@@ -562,14 +566,27 @@ export function computePrayerQadaSummary(
       prayerKey: info.prayerKey,
       title: info.habit.title,
       date: log.date,
+      source: 'missed',
     });
   }
-  missedEntries.sort((a, b) => b.date.localeCompare(a.date));
 
   const logIndex = buildLogIndex(logs);
   const unloggedPastEntries: QadaPrayerEntry[] = [];
   const yesterday = addDays(today, -1);
-  const scanStart = addDays(today, -30);
+  const maxDaysBack = countUnloggedAsQada ? 365 : 30;
+  let scanStart = addDays(today, -maxDaysBack);
+
+  if (countUnloggedAsQada && prayerHabits.length > 0) {
+    let earliestStart = prayerHabits[0].habit.startDate;
+    for (const { habit } of prayerHabits) {
+      if (habit.startDate < earliestStart) {
+        earliestStart = habit.startDate;
+      }
+    }
+    if (earliestStart > scanStart) {
+      scanStart = earliestStart;
+    }
+  }
 
   if (yesterday >= scanStart && prayerHabits.length > 0) {
     const pastDates = getDateRange(scanStart, yesterday).reverse();
@@ -577,16 +594,24 @@ export function computePrayerQadaSummary(
       for (const { habit, prayerKey } of prayerHabits) {
         if (!isHabitDueOnDate(habit, d)) continue;
         if (!logIndex.has(`${habit.id}_${d}`)) {
-          unloggedPastEntries.push({
+          const entry: QadaPrayerEntry = {
             habitId: habit.id,
             prayerKey,
             title: habit.title,
             date: d,
-          });
+            source: 'unlogged',
+          };
+          unloggedPastEntries.push(entry);
+          if (countUnloggedAsQada) {
+            missedByPrayer[prayerKey] += 1;
+            missedEntries.push(entry);
+          }
         }
       }
     }
   }
+
+  missedEntries.sort((a, b) => b.date.localeCompare(a.date));
 
   return {
     totalMissed: missedEntries.length,

@@ -6,16 +6,27 @@ import {
 } from '../../core/domain/analytics';
 import { formatArabicDayMonth } from '../../core/domain/date';
 import { PRAYER_LABELS_AR } from '../../core/domain/prayerTimes';
-import { PrayerKey, PrayerTiming } from '../../core/types/domain';
+import {
+  PrayerCatchupResolution,
+  PrayerCongregation,
+  PrayerKey,
+  PrayerTiming,
+} from '../../core/types/domain';
 
 interface PrayerInsightsCardProps {
   insights: PrayerInsightsSummary;
   qada?: PrayerQadaSummary;
-  onResolveQada?: (habitId: string, dateKey: string) => Promise<void>;
+  countUnloggedAsQada?: boolean;
+  onResolveQada?: (
+    habitId: string,
+    dateKey: string,
+    timing?: PrayerTiming,
+    congregation?: PrayerCongregation
+  ) => Promise<void>;
   onResolveUnlogged?: (
     habitId: string,
     dateKey: string,
-    resolution: { type: 'completed'; timing: PrayerTiming } | { type: 'missed' }
+    resolution: PrayerCatchupResolution
   ) => Promise<void>;
 }
 
@@ -24,10 +35,14 @@ const PRAYER_ORDER: PrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
   insights,
   qada,
+  countUnloggedAsQada = false,
   onResolveQada,
   onResolveUnlogged,
 }) => {
   const [showUnloggedPast, setShowUnloggedPast] = useState(false);
+  const [selectedCongregation, setSelectedCongregation] = useState<
+    PrayerCongregation | undefined
+  >(undefined);
 
   const hasQadaSection = Boolean(
     qada && (qada.totalMissed > 0 || qada.totalUnloggedPast > 0)
@@ -240,6 +255,49 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
             </span>
           </div>
 
+          {(qada.totalMissed > 0 || qada.totalUnloggedPast > 0) && (
+            <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>
+                تحديد اختياري عند التسجيل أو القضاء:
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { value: 'congregation', label: 'في جماعة' },
+                    { value: 'solo', label: 'منفرد' },
+                  ] as const
+                ).map((opt) => {
+                  const active = selectedCongregation === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setSelectedCongregation((prev) =>
+                          prev === opt.value ? undefined : opt.value
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: active
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-app)',
+                        borderColor: active
+                          ? 'var(--accent)'
+                          : 'var(--border-color)',
+                        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {opt.value === 'congregation' && <Users className="w-3 h-3" />}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {qada.totalMissed > 0 && (
             <div className="space-y-2.5">
               <div className="flex flex-wrap gap-1.5">
@@ -262,31 +320,72 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
                 {qada.missedEntries.map((entry) => (
                   <div
                     key={`${entry.habitId}_${entry.date}`}
-                    className="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-xl border flex items-center justify-between gap-2 flex-wrap text-xs"
                     style={{
                       backgroundColor: 'var(--bg-app)',
                       borderColor: 'var(--border-color)',
                     }}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
                       <span className="font-semibold">{entry.title}</span>
-                      <span className="text-[11px] mr-2" style={{ color: 'var(--text-muted)' }}>
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                         • {formatArabicDayMonth(entry.date)}
                       </span>
+                      {entry.source === 'unlogged' && (
+                        <span
+                          className="text-[10px] px-1.5 py-0.5 rounded font-semibold"
+                          style={{
+                            backgroundColor: 'var(--warning-soft)',
+                            color: 'var(--warning)',
+                          }}
+                        >
+                          لم تُسجّل
+                        </span>
+                      )}
                     </div>
                     {onResolveQada && (
-                      <button
-                        type="button"
-                        onClick={() => void onResolveQada(entry.habitId, entry.date)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                        style={{
-                          backgroundColor: 'var(--success-soft)',
-                          color: 'var(--success)',
-                        }}
-                      >
-                        <Check className="w-3 h-3" />
-                        <span>تم القضاء</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {entry.source === 'unlogged' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onResolveQada(
+                                entry.habitId,
+                                entry.date,
+                                'on_time',
+                                selectedCongregation
+                              )
+                            }
+                            className="px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--bg-surface)',
+                              border: '1px solid var(--border-color)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <span>في وقتها</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onResolveQada(
+                              entry.habitId,
+                              entry.date,
+                              'late',
+                              selectedCongregation
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--success-soft)',
+                            color: 'var(--success)',
+                          }}
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>تم القضاء</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -294,7 +393,7 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
             </div>
           )}
 
-          {qada.totalUnloggedPast > 0 && (
+          {!countUnloggedAsQada && qada.totalUnloggedPast > 0 && (
             <div
               className="p-3 rounded-xl border space-y-2"
               style={{
@@ -343,6 +442,7 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
                               void onResolveUnlogged(entry.habitId, entry.date, {
                                 type: 'completed',
                                 timing: 'on_time',
+                                congregation: selectedCongregation,
                               })
                             }
                             className="px-2 py-1 rounded-md font-semibold cursor-pointer"
@@ -359,6 +459,7 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
                               void onResolveUnlogged(entry.habitId, entry.date, {
                                 type: 'completed',
                                 timing: 'late',
+                                congregation: selectedCongregation,
                               })
                             }
                             className="px-2 py-1 rounded-md font-semibold cursor-pointer"

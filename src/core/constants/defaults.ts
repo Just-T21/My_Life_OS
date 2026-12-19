@@ -102,6 +102,7 @@ export function createDefaultSettings(): UserSettings {
     prayerCity: 'cairo',
     timeFormat: '24h',
     intelligenceMode: 'classic',
+    countUnloggedPrayersAsQada: false,
     language: 'ar',
     dailySummaryReminderEnabled: false,
     dailySummaryReminderTime: '21:00',

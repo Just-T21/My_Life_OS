@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
   createDefaultHabitLibrary,
@@ -531,6 +531,84 @@ describe('MY LIFE OS UI Integration Flows', () => {
     fireEvent.click(screen.getByText('تم القضاء'));
     await waitFor(() => {
       expect(screen.getByText('لا توجد صلوات فائتة للقضاء ✓')).toBeInTheDocument();
+    });
+  });
+
+  it('supports optional solo/congregation choice in catch-up modal and opt-in auto-Qada for unlogged prayers', async () => {
+    const today = getTodayKey();
+    const yesterday = addDays(today, -1);
+    const twoDaysAgo = addDays(today, -2);
+    await sharedMemAdapter.saveHabit({
+      id: 'h_maghrib_test',
+      title: 'صلاة المغرب',
+      description: '',
+      kind: 'habit',
+      type: 'boolean',
+      category: 'worship',
+      icon: 'Sunset',
+      color: '#0f766e',
+      targetValue: 1,
+      targetUnit: 'مرة',
+      scheduleType: 'daily',
+      scheduleDays: [],
+      weeklyTarget: 7,
+      customIntervalDays: 1,
+      startDate: twoDaysAgo,
+      prayerKey: 'maghrib',
+      autoPrayerTime: true,
+      reminderEnabled: false,
+      sortOrder: 0,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('صلاة المغرب')).toBeInTheDocument();
+    });
+
+    // Trigger catch-up popup
+    fireEvent.click(screen.getByLabelText('تسجيل صلاة المغرب'));
+    await waitFor(() => {
+      expect(screen.getByText('كيف صليتها؟ (اختياري)')).toBeInTheDocument();
+    });
+
+    // Pick "منفرد" inside the catch-up modal then confirm "نعم، صليتها في وقتها" for yesterday
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'منفرد' }));
+    fireEvent.click(within(dialog).getByText('نعم، صليتها في وقتها'));
+
+    // Next pending date (twoDaysAgo) opens; dismiss it
+    await waitFor(() => {
+      expect(screen.getByText('راجع لاحقًا')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('راجع لاحقًا'));
+
+    // Verify yesterday's log saved timing + congregation='solo'
+    await waitFor(async () => {
+      const { logs } = await sharedMemAdapter.loadAll();
+      const yLog = logs.find(
+        (l) => l.habitId === 'h_maghrib_test' && l.date === yesterday
+      );
+      expect(yLog?.status).toBe('completed');
+      expect(yLog?.prayerTiming).toBe('on_time');
+      expect(yLog?.prayerCongregation).toBe('solo');
+    });
+
+    // Enable opt-in Setting: count unlogged past obligatory prayers as Qada
+    fireEvent.click(screen.getAllByText('الإعدادات')[0]);
+    const autoQadaToggle = await screen.findByLabelText(
+      'اعتبار الصلوات السابقة غير المسجّلة ضمن القضاء'
+    );
+    expect(autoQadaToggle).not.toBeChecked();
+    fireEvent.click(autoQadaToggle);
+
+    // Navigate to Analytics -> twoDaysAgo (still unlogged) now counts as 1 Qada prayer with "لم تُسجّل"
+    fireEvent.click(screen.getAllByText('التحليلات')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('1 صلاة تحتاج قضاء')).toBeInTheDocument();
+      expect(screen.getByText('لم تُسجّل')).toBeInTheDocument();
     });
   });
 });

@@ -273,6 +273,38 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
+        <label
+          className="flex items-start justify-between gap-3 p-3 rounded-xl border cursor-pointer"
+          style={{
+            backgroundColor: 'var(--bg-app)',
+            borderColor: 'var(--border-color)',
+          }}
+        >
+          <div className="space-y-0.5">
+            <div className="text-sm font-medium">
+              اعتبار الصلوات السابقة غير المسجّلة ضمن القضاء
+            </div>
+            <div
+              className="text-xs leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              يُحسب كل فرض فائت غير مسجّل تلقائيًا في «سجل القضاء» مع استمرار
+              سؤالك عنه عند تسجيل صلاة اليوم حتى تؤكد أداءه أو قضاءه.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="اعتبار الصلوات السابقة غير المسجّلة ضمن القضاء"
+            checked={Boolean(settings.countUnloggedPrayersAsQada)}
+            onChange={(e) =>
+              void updateSettings({
+                countUnloggedPrayersAsQada: e.target.checked,
+              })
+            }
+            className="mt-1 w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0"
+          />
+        </label>
+
         {/* Light / Dark (Per-device, not synced across devices) */}
         <div className="flex items-center justify-between gap-2 pt-2">
           <div>
