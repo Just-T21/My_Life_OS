@@ -100,6 +100,7 @@ export function createDefaultSettings(): UserSettings {
     sortMode: 'manual',
     weekStartsOn: 6,
     prayerCity: 'cairo',
+    timeFormat: '24h',
     language: 'ar',
     dailySummaryReminderEnabled: false,
     dailySummaryReminderTime: '21:00',

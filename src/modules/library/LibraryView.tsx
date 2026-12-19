@@ -8,10 +8,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CATEGORY_META, HABIT_TYPE_META } from '../../core/constants/defaults';
-import { getTodayKey } from '../../core/domain/date';
+import { formatTimeForDisplay, getTodayKey } from '../../core/domain/date';
 import {
+  PRAYER_CITIES,
   detectPrayerKey,
-  getCairoPrayerTimes,
+  getCityPrayerTimes,
 } from '../../core/domain/prayerTimes';
 import { useApp } from '../../core/state/AppContext';
 import { HabitCategory, HabitLibraryItem } from '../../core/types/domain';
@@ -24,7 +25,7 @@ interface LibraryViewProps {
 }
 
 export const LibraryView: React.FC<LibraryViewProps> = ({ onAdoptTemplate }) => {
-  const { library, deleteLibraryItem, resetLibraryDefaults } = useApp();
+  const { library, settings, deleteLibraryItem, resetLibraryDefaults } = useApp();
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<HabitCategory | 'all'>('all');
   const [editingTemplate, setEditingTemplate] = useState<HabitLibraryItem | null>(null);
@@ -187,9 +188,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAdoptTemplate }) => 
                         title: item.title,
                         prayerKey: item.prayerKey,
                       });
-                      const timeText = pKey
-                        ? `${getCairoPrayerTimes(getTodayKey())[pKey]} (القاهرة)`
+                      const cityId = settings.prayerCity ?? 'cairo';
+                      const cityShort = (PRAYER_CITIES[cityId] ?? PRAYER_CITIES.cairo).label.split('،')[0];
+                      const timeFormat = settings.timeFormat ?? '24h';
+                      const rawTime = pKey
+                        ? getCityPrayerTimes(getTodayKey(), cityId)[pKey]
                         : item.defaultTimeOfDay;
+                      const formattedTime = formatTimeForDisplay(rawTime, timeFormat);
+                      const timeText = formattedTime
+                        ? pKey
+                          ? `${formattedTime} (${cityShort})`
+                          : formattedTime
+                        : undefined;
                       return timeText ? (
                         <>
                           <span>•</span>

@@ -33,6 +33,7 @@ export type HabitCategory =
 export type ThemeMode = 'light' | 'dark';
 export type AccentPalette = 'teal' | 'indigo' | 'emerald' | 'amber' | 'rose';
 export type FontPreference = 'ibm' | 'cairo' | 'tajawal';
+export type TimeFormat = '12h' | '24h';
 export type DashboardMode = 'simple' | 'detailed';
 export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
@@ -169,6 +170,7 @@ export interface UserSettings {
   /** 6 = Saturday, 0 = Sunday, 1 = Monday */
   weekStartsOn: 6 | 0 | 1;
   prayerCity?: PrayerCityId;
+  timeFormat?: TimeFormat;
   language: 'ar' | 'en';
   dailySummaryReminderEnabled: boolean;
   dailySummaryReminderTime: string;

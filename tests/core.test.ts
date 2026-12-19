@@ -28,6 +28,7 @@ import {
 } from '../src/core/domain/prayerTimes';
 import { OfflineFirstCloudAdapter } from '../src/core/storage/offlineFirstCloud';
 import { SyncMutation } from '../src/core/storage/indexedDb';
+import { formatTimeForDisplay } from '../src/core/domain/date';
 import { getWebPushSupport } from '../src/core/notifications/webPush';
 import {
   calculateSleepHours,
@@ -586,5 +587,13 @@ describe('Daily Review: Sleep, Mood & Anti-Underestimation Engine', () => {
     expect(analysis.objectiveScore).toBeGreaterThanOrEqual(9);
     expect(analysis.gap).toBeGreaterThanOrEqual(5);
     expect(analysis.evidences.some((e) => e.includes('5 ساعات فقط'))).toBe(true);
+  });
+
+  it('formats times in 12h (ص/م) and 24h cleanly', () => {
+    expect(formatTimeForDisplay('00:15', '12h')).toBe('12:15 ص');
+    expect(formatTimeForDisplay('05:05', '12h')).toBe('5:05 ص');
+    expect(formatTimeForDisplay('12:30', '12h')).toBe('12:30 م');
+    expect(formatTimeForDisplay('16:55', '12h')).toBe('4:55 م');
+    expect(formatTimeForDisplay('16:55', '24h')).toBe('16:55');
   });
 });

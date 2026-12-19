@@ -21,6 +21,7 @@ import {
 import {
   addDays,
   formatArabicDateFull,
+  formatTimeForDisplay,
   getTodayKey,
 } from '../../core/domain/date';
 import { useApp } from '../../core/state/AppContext';
@@ -63,7 +64,7 @@ function getSleepBadgeInfo(hours?: number): {
 }
 
 export const DailyReviewView: React.FC = () => {
-  const { habits, logs, dailyReviews, saveDailyReview, deleteDailyReview } =
+  const { habits, logs, dailyReviews, settings, saveDailyReview, deleteDailyReview } =
     useApp();
   const today = getTodayKey();
   const [dateKey, setDateKey] = useState(today);
@@ -314,6 +315,11 @@ export const DailyReviewView: React.FC = () => {
                 color: 'var(--text-primary)',
               }}
             />
+            {settings.timeFormat === '12h' && bedTime && (
+              <span className="text-[11px] mt-1 block tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {formatTimeForDisplay(bedTime, '12h')}
+              </span>
+            )}
           </div>
 
           <div>
@@ -336,6 +342,11 @@ export const DailyReviewView: React.FC = () => {
                 color: 'var(--text-primary)',
               }}
             />
+            {settings.timeFormat === '12h' && wakeTime && (
+              <span className="text-[11px] mt-1 block tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {formatTimeForDisplay(wakeTime, '12h')}
+              </span>
+            )}
           </div>
         </div>
       </div>

@@ -122,3 +122,21 @@ export function getGreetingArabic(now: Date = new Date()): string {
   if (hour >= 17 && hour < 21) return 'مساء الخير';
   return 'مساء الهدوء';
 }
+
+/**
+ * Formats an HH:mm 24-hour string according to user preference ('24h' or '12h' Arabic ص/م).
+ */
+export function formatTimeForDisplay(
+  hhmm?: string,
+  timeFormat: '12h' | '24h' = '24h'
+): string {
+  if (!hhmm) return '';
+  if (timeFormat === '24h') return hhmm;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!match) return hhmm;
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  const suffix = hour24 >= 12 ? 'م' : 'ص';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${minute} ${suffix}`;
+}

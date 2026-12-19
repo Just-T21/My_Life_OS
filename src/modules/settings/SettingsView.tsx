@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { ACCENT_PALETTES, FONT_OPTIONS } from '../../core/constants/defaults';
+import { formatTimeForDisplay } from '../../core/domain/date';
 import { PRAYER_CITIES } from '../../core/domain/prayerTimes';
 import {
   getCurrentPushSubscription,
@@ -366,6 +367,45 @@ export const SettingsView: React.FC = () => {
             })}
           </div>
         </div>
+
+        {/* Time Format (12h / 24h) */}
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <div>
+            <span className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
+              شكل التوقيت
+            </span>
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              عرض أوقات الصلوات والعادات بنظام 12 ساعة (ص/م) أو 24 ساعة
+            </span>
+          </div>
+          <div
+            className="inline-flex p-1 rounded-xl border shrink-0"
+            style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+          >
+            <button
+              type="button"
+              onClick={() => void updateSettings({ timeFormat: '12h' })}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: settings.timeFormat === '12h' ? 'var(--accent)' : 'transparent',
+                color: settings.timeFormat === '12h' ? 'var(--accent-fg)' : 'var(--text-secondary)',
+              }}
+            >
+              12 ساعة
+            </button>
+            <button
+              type="button"
+              onClick={() => void updateSettings({ timeFormat: '24h' })}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: (settings.timeFormat ?? '24h') === '24h' ? 'var(--accent)' : 'transparent',
+                color: (settings.timeFormat ?? '24h') === '24h' ? 'var(--accent-fg)' : 'var(--text-secondary)',
+              }}
+            >
+              24 ساعة
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Reminders Settings (Real Web Push + Opt-in Daily Summary) */}
@@ -455,6 +495,11 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {settings.timeFormat === '12h' && (
+              <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {formatTimeForDisplay(settings.dailySummaryReminderTime, '12h')}
+              </span>
+            )}
             <input
               type="time"
               value={settings.dailySummaryReminderTime}

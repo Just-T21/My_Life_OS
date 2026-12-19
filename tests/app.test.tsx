@@ -261,6 +261,14 @@ describe('MY LIFE OS UI Integration Flows', () => {
     expect(screen.getByText('الإشعارات والتذكيرات (اختياري)')).toBeInTheDocument();
     expect(screen.getByText('متوقف افتراضيًا')).toBeInTheDocument();
     expect(screen.getByText('تفعيل إشعارات هذا الجهاز (Web Push)')).toBeInTheDocument();
+
+    // Switch Time Format from 24h -> 12h and confirm reminder preview updates to 9:00 م
+    fireEvent.click(screen.getByText('12 ساعة'));
+    await waitFor(() => {
+      expect(screen.getByText('9:00 م')).toBeInTheDocument();
+    });
+    const updatedSnapshot = await sharedMemAdapter.loadAll();
+    expect(updatedSnapshot.settings.timeFormat).toBe('12h');
   });
 
   it('shows WelcomeAuthScreen when cloud is configured and allows entering as Guest', async () => {

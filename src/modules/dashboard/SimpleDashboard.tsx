@@ -424,6 +424,7 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
                 streak={streakSummary.perHabit.get(habit.id) ?? 0}
                 dateKey={selectedDate}
                 prayerCity={settings.prayerCity ?? 'cairo'}
+                timeFormat={settings.timeFormat ?? '24h'}
                 manualSortEnabled={settings.sortMode === 'manual'}
                 canMoveUp={index > 0}
                 canMoveDown={index < displayedHabits.length - 1}

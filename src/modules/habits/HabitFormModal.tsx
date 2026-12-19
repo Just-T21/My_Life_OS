@@ -4,7 +4,7 @@ import {
   CATEGORY_META,
   HABIT_TYPE_META,
 } from '../../core/constants/defaults';
-import { getArabicDayShort, getTodayKey } from '../../core/domain/date';
+import { formatTimeForDisplay, getArabicDayShort, getTodayKey } from '../../core/domain/date';
 import {
   detectPrayerKey,
   getCityPrayerTimes,
@@ -384,7 +384,7 @@ export const HabitFormModal: React.FC<HabitFormModalProps> = ({
                 )}
                 {autoPrayerTime && timeOfDay && (
                   <span className="font-medium tabular-nums" style={{ color: 'var(--accent)' }}>
-                    • {timeOfDay} (القاهرة)
+                    • {formatTimeForDisplay(timeOfDay, settings.timeFormat ?? '24h')}
                   </span>
                 )}
               </div>

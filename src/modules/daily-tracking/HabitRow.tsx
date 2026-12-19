@@ -17,6 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { formatTimeForDisplay } from '../../core/domain/date';
 import {
   evaluateHabitDay,
   getStatusLabelArabic,
@@ -33,6 +34,7 @@ import {
   PrayerCityId,
   PrayerCongregation,
   PrayerTiming,
+  TimeFormat,
 } from '../../core/types/domain';
 import { HabitIcon } from '../../shared/components/IconResolver';
 
@@ -42,6 +44,7 @@ interface HabitRowProps {
   streak: number;
   dateKey: string;
   prayerCity?: PrayerCityId;
+  timeFormat?: TimeFormat;
   manualSortEnabled: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
@@ -71,6 +74,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
   streak,
   dateKey,
   prayerCity = 'cairo',
+  timeFormat = '24h',
   manualSortEnabled,
   canMoveUp,
   canMoveDown,
@@ -219,8 +223,9 @@ export const HabitRow: React.FC<HabitRowProps> = ({
                 }
               >
                 <Clock className="w-3 h-3" />
-                {resolvedTime.timeOfDay}
-                {resolvedTime.endTimeOfDay && ` – ${resolvedTime.endTimeOfDay}`}
+                {formatTimeForDisplay(resolvedTime.timeOfDay, timeFormat)}
+                {resolvedTime.endTimeOfDay &&
+                  ` – ${formatTimeForDisplay(resolvedTime.endTimeOfDay, timeFormat)}`}
                 {resolvedTime.isAutoCairoPrayer && (
                   <span className="text-[10px] opacity-80">({cityShortName})</span>
                 )}
@@ -482,7 +487,7 @@ export const HabitRow: React.FC<HabitRowProps> = ({
           style={{ borderColor: 'var(--border-color)' }}
         >
           <span style={{ color: 'var(--warning)' }} className="font-semibold">
-            انتهى وقتها ({windowCheck.endTimeOfDay})
+            انتهى وقتها ({formatTimeForDisplay(windowCheck.endTimeOfDay, timeFormat)})
           </span>
           <div className="flex items-center gap-1.5">
             <button
