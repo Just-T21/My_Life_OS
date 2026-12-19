@@ -101,6 +101,7 @@ export function createDefaultSettings(): UserSettings {
     weekStartsOn: 6,
     prayerCity: 'cairo',
     timeFormat: '24h',
+    intelligenceMode: 'classic',
     language: 'ar',
     dailySummaryReminderEnabled: false,
     dailySummaryReminderTime: '21:00',

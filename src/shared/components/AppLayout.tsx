@@ -55,6 +55,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   children,
 }) => {
   const { settings, updateSettings, storageMode, isOnline, pendingSyncCount } = useApp();
+  const intelligenceMode = settings.intelligenceMode ?? 'classic';
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => item.id !== 'daily_review' || intelligenceMode !== 'classic'
+  );
 
   const toggleTheme = () => {
     void updateSettings({
@@ -101,7 +105,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         </button>
 
         <nav className="flex-1 flex flex-col gap-1" aria-label="التنقل الرئيسي">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -236,14 +240,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
       {/* Mobile Bottom Nav */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-7 px-1 py-1.5 backdrop-blur-md"
+        className={`md:hidden fixed bottom-0 inset-x-0 z-30 border-t grid ${
+          visibleNavItems.length === 6 ? 'grid-cols-6' : 'grid-cols-7'
+        } px-1 py-1.5 backdrop-blur-md`}
         style={{
           backgroundColor: 'color-mix(in srgb, var(--bg-surface) 95%, transparent)',
           borderColor: 'var(--border-color)',
         }}
         aria-label="التنقل السفلي"
       >
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (

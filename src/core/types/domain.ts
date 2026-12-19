@@ -34,6 +34,7 @@ export type ThemeMode = 'light' | 'dark';
 export type AccentPalette = 'teal' | 'indigo' | 'emerald' | 'amber' | 'rose';
 export type FontPreference = 'ibm' | 'cairo' | 'tajawal';
 export type TimeFormat = '12h' | '24h';
+export type IntelligenceMode = 'classic' | 'patterns' | 'ai' | 'full';
 export type DashboardMode = 'simple' | 'detailed';
 export type SortMode = 'manual' | 'time';
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
@@ -172,6 +173,7 @@ export interface UserSettings {
   weekStartsOn: 6 | 0 | 1;
   prayerCity?: PrayerCityId;
   timeFormat?: TimeFormat;
+  intelligenceMode?: IntelligenceMode;
   language: 'ar' | 'en';
   dailySummaryReminderEnabled: boolean;
   dailySummaryReminderTime: string;

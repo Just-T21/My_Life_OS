@@ -238,8 +238,10 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('رؤى الصلوات (Insights)')).toBeInTheDocument();
       expect(screen.getByText('مقارنة الأسبوع الحالي بالسابق')).toBeInTheDocument();
       expect(screen.getByText('أفضل العادات التزامًا')).toBeInTheDocument();
-      expect(screen.getByText('الأنماط المخفية واكتشافات البيانات')).toBeInTheDocument();
-      expect(screen.getByText('تحليل أسبوعي عميق بالذكاء الاصطناعي (اختياري)')).toBeInTheDocument();
+      // Default classic mode hides Daily Review tab and advanced pattern/AI sections
+      expect(screen.queryByText('المراجعة اليومية')).not.toBeInTheDocument();
+      expect(screen.queryByText('الأنماط المخفية واكتشافات البيانات')).not.toBeInTheDocument();
+      expect(screen.queryByText('تحليل أسبوعي عميق بالذكاء الاصطناعي (اختياري)')).not.toBeInTheDocument();
     });
 
     // Navigate to Settings, toggle Dark theme, and switch Arabic Font
@@ -292,6 +294,33 @@ describe('MY LIFE OS UI Integration Flows', () => {
     fireEvent.click(screen.getByText('تقريب إلى 25 دقيقة'));
     await waitFor(() => {
       expect(minsInput).toHaveValue(25);
+    });
+
+    // Switch intelligence modes: patterns -> ai -> full
+    fireEvent.click(screen.getByText('تحليل البيانات الذكي فقط'));
+    await waitFor(() => {
+      expect(screen.getAllByText('المراجعة اليومية').length).toBeGreaterThan(0);
+    });
+    fireEvent.click(screen.getAllByText('التحليلات')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('الأنماط المخفية واكتشافات البيانات')).toBeInTheDocument();
+      expect(screen.queryByText('تحليل أسبوعي عميق بالذكاء الاصطناعي (اختياري)')).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByText('الإعدادات')[0]);
+    fireEvent.click(screen.getByText('المساعد الذكي AI فقط'));
+    fireEvent.click(screen.getAllByText('التحليلات')[0]);
+    await waitFor(() => {
+      expect(screen.queryByText('الأنماط المخفية واكتشافات البيانات')).not.toBeInTheDocument();
+      expect(screen.getByText('تحليل أسبوعي عميق بالذكاء الاصطناعي (اختياري)')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByText('الإعدادات')[0]);
+    fireEvent.click(screen.getByText('الوضع الكامل الذكي'));
+    fireEvent.click(screen.getAllByText('التحليلات')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('الأنماط المخفية واكتشافات البيانات')).toBeInTheDocument();
+      expect(screen.getByText('تحليل أسبوعي عميق بالذكاء الاصطناعي (اختياري)')).toBeInTheDocument();
     });
   });
 
@@ -384,6 +413,13 @@ describe('MY LIFE OS UI Integration Flows', () => {
     fireEvent.click(screen.getByLabelText('تسجيل ورد يومي'));
     await waitFor(() => {
       expect(screen.getByText('100%')).toBeInTheDocument();
+    });
+
+    // Enable Full Smart Mode in Settings so Daily Review tab is visible
+    fireEvent.click(screen.getAllByText('الإعدادات')[0]);
+    fireEvent.click(screen.getByText('الوضع الكامل الذكي'));
+    await waitFor(() => {
+      expect(screen.getAllByText('المراجعة اليومية').length).toBeGreaterThan(0);
     });
 
     // Open Daily Review page

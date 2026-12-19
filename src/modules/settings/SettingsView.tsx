@@ -9,6 +9,7 @@ import {
   Moon,
   Palette,
   Send,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -28,6 +29,7 @@ import {
   AccentPalette,
   BackupPayload,
   FontPreference,
+  IntelligenceMode,
   PrayerCityId,
 } from '../../core/types/domain';
 
@@ -412,6 +414,80 @@ export const SettingsView: React.FC = () => {
               24 ساعة
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Experience & Intelligence Mode (4 Modes to prevent overwhelm) */}
+      <div className="card-surface p-4 sm:p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold flex items-center gap-2">
+            <Sparkles className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            <span>وضع تجربة التطبيق (مستوى الذكاء والتحليلات)</span>
+          </h2>
+          <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            اختر الشكل الأنسب لك حتى لا تشعر بأي زحمة في الواجهة — يمكنك تغييره في أي وقت.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {(
+            [
+              {
+                id: 'classic',
+                title: 'الوضع البسيط المعتاد (الافتراضي)',
+                desc: 'MY LIFE OS الكلاسيكي لتتبع العادات والصلوات والتقويم والإحصائيات الأساسية بدون المراجعة اليومية أو التحليلات المتقدمة.',
+              },
+              {
+                id: 'patterns',
+                title: 'تحليل البيانات الذكي فقط',
+                desc: 'يفتح «المراجعة اليومية» ومحرك الأنماط المخفية الـ 8 وارتباط النوم والتقييم بدون أي AI.',
+              },
+              {
+                id: 'ai',
+                title: 'المساعد الذكي AI فقط',
+                desc: 'يفتح «المراجعة اليومية» والتحليل الأسبوعي العميق بالذكاء الاصطناعي فقط بدون بطاقات الخوارزميات الإحصائية.',
+              },
+              {
+                id: 'full',
+                title: 'الوضع الكامل الذكي',
+                desc: 'تفعيل «المراجعة اليومية» + محرك الأنماط المخفية الـ 8 + التحليل الأسبوعي بالـ AI معًا.',
+              },
+            ] as { id: IntelligenceMode; title: string; desc: string }[]
+          ).map((modeOpt) => {
+            const active = (settings.intelligenceMode ?? 'classic') === modeOpt.id;
+            return (
+              <button
+                key={modeOpt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => void updateSettings({ intelligenceMode: modeOpt.id })}
+                className="p-3 rounded-xl border text-right cursor-pointer transition-colors space-y-1"
+                style={{
+                  backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-app)',
+                  borderColor: active ? 'var(--accent)' : 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <div className="text-xs font-bold flex items-center justify-between gap-2">
+                  <span>{modeOpt.title}</span>
+                  {active && (
+                    <span
+                      className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                      }}
+                    >
+                      مفعّل
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {modeOpt.desc}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 

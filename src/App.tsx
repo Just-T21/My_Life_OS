@@ -17,8 +17,9 @@ import { AppLayout, AppTab } from './shared/components/AppLayout';
 import { ToastContainer } from './shared/components/ToastContainer';
 
 const AppShell: React.FC = () => {
-  const { loading, error, cloudAuth, guestMode } = useApp();
+  const { loading, error, cloudAuth, guestMode, settings } = useApp();
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const intelligenceMode = settings.intelligenceMode ?? 'classic';
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayKey());
 
   const [habitModalOpen, setHabitModalOpen] = useState(false);
@@ -147,7 +148,17 @@ const AppShell: React.FC = () => {
           onOpenManager={() => setManagerOpen(true)}
         />
       )}
-      {activeTab === 'daily_review' && <DailyReviewView />}
+      {activeTab === 'daily_review' && intelligenceMode !== 'classic' && <DailyReviewView />}
+      {activeTab === 'daily_review' && intelligenceMode === 'classic' && (
+        <DashboardView
+          selectedDate={selectedDate}
+          onChangeDate={setSelectedDate}
+          onAddHabit={openCreateHabit}
+          onEditHabit={openEditHabit}
+          onOpenLibrary={() => setActiveTab('library')}
+          onOpenManager={() => setManagerOpen(true)}
+        />
+      )}
       {activeTab === 'calendar' && <CalendarView />}
       {activeTab === 'analytics' && <AnalyticsView />}
       {activeTab === 'library' && (

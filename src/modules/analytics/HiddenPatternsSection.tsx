@@ -15,9 +15,11 @@ import {
   HiddenPatternsReport,
 } from '../../core/domain/patternInsights';
 import { useApp } from '../../core/state/AppContext';
+import { IntelligenceMode } from '../../core/types/domain';
 
 interface HiddenPatternsSectionProps {
   report: HiddenPatternsReport;
+  mode: Exclude<IntelligenceMode, 'classic'>;
 }
 
 interface AiStatusState {
@@ -59,8 +61,11 @@ function toneColors(tone: HiddenPatternInsight['tone']) {
 
 export const HiddenPatternsSection: React.FC<HiddenPatternsSectionProps> = ({
   report,
+  mode,
 }) => {
   const { cloudAuth, getSupabaseClient, dailyReviews, notify } = useApp();
+  const showPatterns = mode === 'patterns' || mode === 'full';
+  const showAi = mode === 'ai' || mode === 'full';
 
   const [aiStatus, setAiStatus] = useState<AiStatusState>({
     checked: false,
@@ -178,8 +183,10 @@ export const HiddenPatternsSection: React.FC<HiddenPatternsSectionProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* 1. Conflict-Free Statistical Hidden Patterns */}
-      <div className="card-surface p-4 sm:p-5 space-y-4">
+      {showPatterns && (
+        <>
+          {/* 1. Conflict-Free Statistical Hidden Patterns */}
+          <div className="card-surface p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Compass className="w-4 h-4" style={{ color: 'var(--accent)' }} />
@@ -396,9 +403,12 @@ export const HiddenPatternsSection: React.FC<HiddenPatternsSectionProps> = ({
           </div>
         </div>
       )}
+        </>
+      )}
 
       {/* 3. Optional Deep AI Weekly Analyst (+ Admin Quota) */}
-      <div className="card-surface p-4 sm:p-5 space-y-3">
+      {showAi && (
+        <div className="card-surface p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Brain className="w-4 h-4" style={{ color: 'var(--accent)' }} />
@@ -535,7 +545,8 @@ export const HiddenPatternsSection: React.FC<HiddenPatternsSectionProps> = ({
             <div>{aiDigest}</div>
           </div>
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

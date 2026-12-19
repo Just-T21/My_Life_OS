@@ -51,17 +51,20 @@ export const AnalyticsView: React.FC = () => {
     return computePrayerInsights(habits, logs, start, today);
   }, [habits, logs, rangeDays, today]);
 
+  const intelligenceMode = settings.intelligenceMode ?? 'classic';
   const hiddenPatternsReport = useMemo(
     () =>
-      computeHiddenPatterns({
-        habits,
-        logs,
-        dailyReviews,
-        today,
-        lookbackDays: Math.max(rangeDays, 30),
-        cityId: settings.prayerCity ?? 'cairo',
-      }),
-    [dailyReviews, habits, logs, rangeDays, settings.prayerCity, today]
+      intelligenceMode === 'classic'
+        ? null
+        : computeHiddenPatterns({
+            habits,
+            logs,
+            dailyReviews,
+            today,
+            lookbackDays: Math.max(rangeDays, 30),
+            cityId: settings.prayerCity ?? 'cairo',
+          }),
+    [dailyReviews, habits, intelligenceMode, logs, rangeDays, settings.prayerCity, today]
   );
 
   const renderDeltaBadge = (delta: number) => {
@@ -227,7 +230,12 @@ export const AnalyticsView: React.FC = () => {
       <PrayerInsightsCard insights={prayerInsights} />
 
       {/* Conflict-Free Pattern Mining, Sleep/Rating Charts & Optional Deep AI Analyst */}
-      <HiddenPatternsSection report={hiddenPatternsReport} />
+      {intelligenceMode !== 'classic' && hiddenPatternsReport && (
+        <HiddenPatternsSection
+          report={hiddenPatternsReport}
+          mode={intelligenceMode}
+        />
+      )}
 
       {/* Top & Lowest Committed Habits */}
       {habits.length > 0 && (
