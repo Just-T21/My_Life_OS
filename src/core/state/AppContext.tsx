@@ -44,6 +44,7 @@ import {
   HabitLog,
   PrayerCongregation,
   PrayerTiming,
+  ThemeMode,
   UserSettings,
 } from '../types/domain';
 import { HabitFormInput, LibraryItemFormInput } from '../validation/schemas';
@@ -136,6 +137,28 @@ function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+const DEVICE_THEME_STORAGE_KEY = 'my_life_os_device_theme';
+
+function readDeviceTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(DEVICE_THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+  return 'light';
+}
+
+function writeDeviceTheme(theme: ThemeMode): void {
+  try {
+    window.localStorage.setItem(DEVICE_THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error) return err.message;
   if (err && typeof err === 'object' && 'message' in err) {
@@ -198,6 +221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dailyReviews, setDailyReviews] = useState<DailyReview[]>([]);
   const [library, setLibrary] = useState<HabitLibraryItem[]>([]);
   const [settings, setSettings] = useState<UserSettings>(createDefaultSettings);
+  const [deviceTheme, setDeviceTheme] = useState<ThemeMode>(readDeviceTheme);
   const [achievements, setAchievements] = useState<AchievementUnlock[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -216,10 +240,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [dismissToast]
   );
 
-  // Sync theme, accent, font & direction attributes on <html>
+  // Sync per-device theme, accent, font & direction attributes on <html>
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute('data-theme', settings.theme);
+    root.setAttribute('data-theme', deviceTheme);
     root.setAttribute('data-accent', settings.accentColor);
     root.setAttribute('data-font', settings.fontFamily ?? 'ibm');
     root.setAttribute('dir', settings.language === 'ar' ? 'rtl' : 'ltr');
@@ -228,10 +252,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (metaTheme) {
       metaTheme.setAttribute(
         'content',
-        settings.theme === 'dark' ? '#0b1220' : '#f8fafc'
+        deviceTheme === 'dark' ? '#0b1220' : '#f8fafc'
       );
     }
-  }, [settings.theme, settings.accentColor, settings.fontFamily, settings.language]);
+  }, [deviceTheme, settings.accentColor, settings.fontFamily, settings.language]);
 
   const applySnapshot = useCallback((snapshot: AppDataSnapshot) => {
     const { habitLogs, dailyReviews: extractedReviews } =
@@ -741,9 +765,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSettings = useCallback(
     async (patch: Partial<UserSettings>) => {
+      if (patch.theme) {
+        writeDeviceTheme(patch.theme);
+        setDeviceTheme(patch.theme);
+      }
+      const { theme: _ignoredTheme, ...cloudPatch } = patch;
+      if (Object.keys(cloudPatch).length === 0) {
+        return;
+      }
       const updated: UserSettings = {
         ...settings,
-        ...patch,
+        ...cloudPatch,
         updatedAt: new Date().toISOString(),
       };
       setSettings(updated);
@@ -767,6 +799,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearAllData = useCallback(async () => {
     const snapshot = await activeAdapter.clearAll();
+    writeDeviceTheme('light');
+    setDeviceTheme('light');
     applySnapshot(snapshot);
     notify('تم مسح جميع البيانات وإعادة ضبط التطبيق', 'info');
   }, [activeAdapter, applySnapshot, notify]);
@@ -1001,6 +1035,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [activeAdapter, notify]
   );
 
+  const effectiveSettings = useMemo<UserSettings>(
+    () => ({
+      ...settings,
+      theme: deviceTheme,
+    }),
+    [deviceTheme, settings]
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       loading,
@@ -1016,7 +1058,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       logs,
       dailyReviews,
       library,
-      settings,
+      settings: effectiveSettings,
       achievements,
       toasts,
       dismissToast,
@@ -1076,7 +1118,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetLibraryDefaults,
       saveDailyReview,
       saveLibraryItem,
-      settings,
+      effectiveSettings,
       signInCloud,
       signOutCloud,
       signUpCloud,

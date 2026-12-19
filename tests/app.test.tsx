@@ -253,6 +253,9 @@ describe('MY LIFE OS UI Integration Flows', () => {
     await waitFor(() => {
       expect(document.documentElement.getAttribute('data-font')).toBe('cairo');
     });
+    const savedSnapshot = await sharedMemAdapter.loadAll();
+    expect(savedSnapshot.settings.fontFamily).toBe('cairo');
+    expect(savedSnapshot.settings.theme).toBe('light');
 
     // Optional notifications section starts off by default with Web Push toggle
     expect(screen.getByText('الإشعارات والتذكيرات (اختياري)')).toBeInTheDocument();

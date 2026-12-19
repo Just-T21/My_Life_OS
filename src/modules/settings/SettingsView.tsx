@@ -263,11 +263,16 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Light / Dark */}
-        <div className="flex items-center justify-between pt-2">
-          <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-            وضع الألوان
-          </span>
+        {/* Light / Dark (Per-device, not synced across devices) */}
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <div>
+            <span className="text-xs font-semibold block" style={{ color: 'var(--text-secondary)' }}>
+              وضع الألوان
+            </span>
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              يُحفظ لهذا الجهاز فقط بشكل مستقل عن بقية أجهزتك
+            </span>
+          </div>
           <div
             className="inline-flex p-1 rounded-xl border"
             style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
