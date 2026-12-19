@@ -1,4 +1,5 @@
 import {
+  AI_COOLDOWN_HABIT_ID,
   DAILY_REVIEW_HABIT_ID,
   DailyReview,
   DayPeriodKey,
@@ -143,7 +144,7 @@ export function extractDailyReviewsFromLogs(rawLogs: HabitLog[]): {
       if (log.dailyReview) {
         dailyReviews.push(log.dailyReview);
       }
-    } else {
+    } else if (log.habitId !== AI_COOLDOWN_HABIT_ID) {
       habitLogs.push(log);
     }
   }

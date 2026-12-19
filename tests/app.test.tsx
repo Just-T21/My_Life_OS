@@ -238,6 +238,8 @@ describe('MY LIFE OS UI Integration Flows', () => {
       expect(screen.getByText('رؤى الصلوات (Insights)')).toBeInTheDocument();
       expect(screen.getByText('مقارنة الأسبوع الحالي بالسابق')).toBeInTheDocument();
       expect(screen.getByText('أفضل العادات التزامًا')).toBeInTheDocument();
+      expect(screen.getByText('الأنماط المخفية واكتشافات البيانات')).toBeInTheDocument();
+      expect(screen.getByText('تحليل أسبوعي عميق بالذكاء الاصطناعي (اختياري)')).toBeInTheDocument();
     });
 
     // Navigate to Settings, toggle Dark theme, and switch Arabic Font

@@ -15,13 +15,15 @@ import {
   computePrayerInsights,
 } from '../../core/domain/analytics';
 import { addDays, getTodayKey } from '../../core/domain/date';
+import { computeHiddenPatterns } from '../../core/domain/patternInsights';
 import { useApp } from '../../core/state/AppContext';
 import { HabitIcon } from '../../shared/components/IconResolver';
 import { MonthlyTrendChart, WeeklyBarChart } from './AnalyticsCharts';
+import { HiddenPatternsSection } from './HiddenPatternsSection';
 import { PrayerInsightsCard } from './PrayerInsightsCard';
 
 export const AnalyticsView: React.FC = () => {
-  const { habits, logs } = useApp();
+  const { habits, logs, dailyReviews, settings } = useApp();
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
   const today = getTodayKey();
 
@@ -48,6 +50,19 @@ export const AnalyticsView: React.FC = () => {
     const start = addDays(today, -(rangeDays - 1));
     return computePrayerInsights(habits, logs, start, today);
   }, [habits, logs, rangeDays, today]);
+
+  const hiddenPatternsReport = useMemo(
+    () =>
+      computeHiddenPatterns({
+        habits,
+        logs,
+        dailyReviews,
+        today,
+        lookbackDays: Math.max(rangeDays, 30),
+        cityId: settings.prayerCity ?? 'cairo',
+      }),
+    [dailyReviews, habits, logs, rangeDays, settings.prayerCity, today]
+  );
 
   const renderDeltaBadge = (delta: number) => {
     const positive = delta >= 0;
@@ -210,6 +225,9 @@ export const AnalyticsView: React.FC = () => {
 
       {/* Prayer Insights (On-time & Congregation, non-scoring) */}
       <PrayerInsightsCard insights={prayerInsights} />
+
+      {/* Conflict-Free Pattern Mining, Sleep/Rating Charts & Optional Deep AI Analyst */}
+      <HiddenPatternsSection report={hiddenPatternsReport} />
 
       {/* Top & Lowest Committed Habits */}
       {habits.length > 0 && (

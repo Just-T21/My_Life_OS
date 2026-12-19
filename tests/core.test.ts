@@ -30,6 +30,7 @@ import {
 import { OfflineFirstCloudAdapter } from '../src/core/storage/offlineFirstCloud';
 import { SyncMutation } from '../src/core/storage/indexedDb';
 import { formatTimeForDisplay } from '../src/core/domain/date';
+import { computeHiddenPatterns } from '../src/core/domain/patternInsights';
 import { getWebPushSupport } from '../src/core/notifications/webPush';
 import {
   calculateSleepHours,
@@ -634,5 +635,83 @@ describe('Daily Review: Sleep, Mood & Anti-Underestimation Engine', () => {
     expect(formatTimeForDisplay('12:30', '12h')).toBe('12:30 م');
     expect(formatTimeForDisplay('16:55', '12h')).toBe('4:55 م');
     expect(formatTimeForDisplay('16:55', '24h')).toBe('16:55');
+  });
+});
+
+describe('Conflict-Free Hidden Patterns Mining Engine', () => {
+  it('stays silent on tiny samples instead of fabricating noisy insights', () => {
+    const h1 = makeHabit({ id: 'h1', title: 'قراءة', startDate: '2026-12-15' });
+    const logs = [makeLog({ habitId: 'h1', date: '2026-12-18', status: 'completed' })];
+    const report = computeHiddenPatterns({
+      habits: [h1],
+      logs,
+      dailyReviews: [],
+      today: '2026-12-19',
+    });
+    expect(report.activeDaysCount).toBe(1);
+    expect(report.readyForDeepPatterns).toBe(false);
+    expect(report.insights).toHaveLength(0);
+  });
+
+  it('detects sleep threshold and domino effect cleanly when statistically supported', () => {
+    const hFajr = makeHabit({
+      id: 'h_fajr',
+      title: 'صلاة الفجر',
+      prayerKey: 'fajr',
+      timeOfDay: '05:10',
+      startDate: '2026-12-01',
+    });
+    const hStudy = makeHabit({
+      id: 'h_study',
+      title: 'مذاكرة',
+      timeOfDay: '20:00',
+      startDate: '2026-12-01',
+    });
+
+    const logs: HabitLog[] = [];
+    const reviews = [];
+
+    // 10 active days: 5 healthy sleep (7.5h) -> both completed; 5 short sleep (5h) -> both fail
+    for (let day = 5; day <= 14; day++) {
+      const date = `2026-12-${String(day).padStart(2, '0')}`;
+      const goodDay = day % 2 === 0;
+      logs.push(
+        makeLog({
+          habitId: 'h_fajr',
+          date,
+          status: goodDay ? 'completed' : 'incomplete',
+          prayerTiming: goodDay ? 'on_time' : undefined,
+        }),
+        makeLog({
+          habitId: 'h_study',
+          date,
+          status: goodDay ? 'completed' : 'incomplete',
+        })
+      );
+      reviews.push({
+        id: `__daily_review__${date}`,
+        date,
+        bedTime: goodDay ? '23:30' : '02:00',
+        wakeTime: '07:00',
+        sleepHours: goodDay ? 7.5 : 5,
+        selfRating: goodDay ? 8 : 3,
+        updatedAt: `${date}T22:00:00.000Z`,
+      });
+    }
+
+    const report = computeHiddenPatterns({
+      habits: [hFajr, hStudy],
+      logs,
+      dailyReviews: reviews,
+      today: '2026-12-15',
+      lookbackDays: 30,
+    });
+
+    expect(report.activeDaysCount).toBe(10);
+    expect(report.readyForDeepPatterns).toBe(true);
+    expect(report.insights.some((i) => i.category === 'domino')).toBe(true);
+    expect(report.insights.some((i) => i.category === 'sleep_threshold')).toBe(true);
+    expect(report.sleepComparison.healthyAvgRate).toBe(100);
+    expect(report.sleepComparison.shortAvgRate).toBe(0);
   });
 });

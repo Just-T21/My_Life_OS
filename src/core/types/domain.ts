@@ -61,6 +61,7 @@ export interface DailyReview {
 }
 
 export const DAILY_REVIEW_HABIT_ID = '__daily_review__';
+export const AI_COOLDOWN_HABIT_ID = '__ai_analyst_cooldown__';
 export type PrayerCityId =
   | 'cairo'
   | 'alexandria'
