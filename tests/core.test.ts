@@ -5,6 +5,8 @@ import {
   computeHabitStreaks,
   computeOverallAnalytics,
   computePrayerInsights,
+  computePrayerQadaSummary,
+  findRecentUnloggedPrayerDates,
   getDailySummary,
 } from '../src/core/domain/analytics';
 import { inferHabitFromTitle } from '../src/core/domain/smartClassifier';
@@ -713,5 +715,40 @@ describe('Conflict-Free Hidden Patterns Mining Engine', () => {
     expect(report.insights.some((i) => i.category === 'sleep_threshold')).toBe(true);
     expect(report.sleepComparison.healthyAvgRate).toBe(100);
     expect(report.sleepComparison.shortAvgRate).toBe(0);
+  });
+});
+
+describe('Prayer Qada Tracker & Recent Unlogged Finder', () => {
+  it('counts only obligatory incomplete prayers for Qada (excluding Duha) and finds recent unlogged days', () => {
+    const asr = makeHabit({
+      id: 'h_asr',
+      title: 'صلاة العصر',
+      prayerKey: 'asr',
+      startDate: '2026-12-16',
+    });
+    const duha = makeHabit({
+      id: 'h_duha',
+      title: 'صلاة الضحى',
+      startDate: '2026-12-16',
+    });
+    const logs: HabitLog[] = [
+      makeLog({ habitId: 'h_asr', date: '2026-12-16', status: 'incomplete' }),
+      makeLog({ habitId: 'h_asr', date: '2026-12-17', status: 'completed' }),
+      // 2026-12-18 is unlogged for Asr
+      makeLog({ habitId: 'h_duha', date: '2026-12-18', status: 'incomplete' }),
+    ];
+
+    const logIndex = buildLogIndex(logs);
+    expect(findRecentUnloggedPrayerDates(asr, logIndex, '2026-12-19', 3)).toEqual([
+      '2026-12-18',
+    ]);
+    // Duha is Sunnah -> never triggers Qada catch-up popup
+    expect(findRecentUnloggedPrayerDates(duha, logIndex, '2026-12-19', 3)).toEqual([]);
+
+    const qada = computePrayerQadaSummary([asr, duha], logs, '2026-12-19');
+    expect(qada.totalMissed).toBe(1);
+    expect(qada.missedByPrayer.asr).toBe(1);
+    expect(qada.totalUnloggedPast).toBe(1);
+    expect(qada.unloggedPastEntries[0].date).toBe('2026-12-18');
   });
 });

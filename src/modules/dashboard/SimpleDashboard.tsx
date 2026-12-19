@@ -12,6 +12,7 @@ import {
 import {
   buildLogIndex,
   computeHabitStreaks,
+  findRecentUnloggedPrayerDates,
   getDailySummary,
 } from '../../core/domain/analytics';
 import {
@@ -20,15 +21,17 @@ import {
   getGreetingArabic,
   getTodayKey,
 } from '../../core/domain/date';
+import { detectPrayerKey } from '../../core/domain/prayerTimes';
 import {
   isHabitDueOnDate,
   sortHabitsForDisplay,
 } from '../../core/domain/schedule';
 import { useApp } from '../../core/state/AppContext';
-import { Habit } from '../../core/types/domain';
+import { Habit, PrayerTiming } from '../../core/types/domain';
 import { EmptyState } from '../../shared/components/EmptyState';
 import { CheckInDetailModal } from '../daily-tracking/CheckInDetailModal';
 import { HabitRow } from '../daily-tracking/HabitRow';
+import { PrayerCatchupModal } from '../daily-tracking/PrayerCatchupModal';
 
 interface SimpleDashboardProps {
   selectedDate: string;
@@ -64,6 +67,13 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
   const [detailHabit, setDetailHabit] = useState<Habit | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<'all' | 'remaining'>('all');
+  const [catchupState, setCatchupState] = useState<{
+    habit: Habit;
+    dates: string[];
+  } | null>(null);
+  const [dismissedCatchup, setDismissedCatchup] = useState<Set<string>>(
+    () => new Set()
+  );
 
   const today = getTodayKey();
   const isToday = selectedDate === today;
@@ -151,6 +161,60 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
 
     setDraggingId(null);
     await reorderHabits([...nextVisible, ...hiddenIds]);
+  };
+
+  const handleToggleQuickWithCatchup = async (habit: Habit) => {
+    const existing = logIndex.get(`${habit.id}_${selectedDate}`);
+    const willCompleteToday =
+      isToday &&
+      existing?.status !== 'completed' &&
+      Boolean(detectPrayerKey(habit));
+
+    await toggleQuickCheckIn(habit.id, selectedDate);
+
+    if (willCompleteToday) {
+      const pendingDates = findRecentUnloggedPrayerDates(
+        habit,
+        logIndex,
+        today,
+        3
+      ).filter((d) => !dismissedCatchup.has(`${habit.id}_${d}`));
+      if (pendingDates.length > 0) {
+        setCatchupState({ habit, dates: pendingDates });
+      }
+    }
+  };
+
+  const handleResolveCatchup = async (
+    habit: Habit,
+    dateKey: string,
+    resolution: { type: 'completed'; timing: PrayerTiming } | { type: 'missed' }
+  ) => {
+    if (resolution.type === 'completed') {
+      await checkInHabit(habit.id, dateKey, 'completed', 1, undefined, {
+        prayerTiming: resolution.timing,
+      });
+    } else {
+      await checkInHabit(habit.id, dateKey, 'incomplete', 0);
+    }
+    setCatchupState((prev) => {
+      if (!prev) return null;
+      const nextDates = prev.dates.filter((d) => d !== dateKey);
+      return nextDates.length > 0 ? { ...prev, dates: nextDates } : null;
+    });
+  };
+
+  const handleDismissCatchupDate = (habitId: string, dateKey: string) => {
+    setDismissedCatchup((prev) => {
+      const next = new Set(prev);
+      next.add(`${habitId}_${dateKey}`);
+      return next;
+    });
+    setCatchupState((prev) => {
+      if (!prev) return null;
+      const nextDates = prev.dates.filter((d) => d !== dateKey);
+      return nextDates.length > 0 ? { ...prev, dates: nextDates } : null;
+    });
   };
 
   const greeting = getGreetingArabic();
@@ -428,7 +492,7 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
                 manualSortEnabled={settings.sortMode === 'manual'}
                 canMoveUp={index > 0}
                 canMoveDown={index < displayedHabits.length - 1}
-                onToggleQuick={() => void toggleQuickCheckIn(habit.id, selectedDate)}
+                onToggleQuick={() => void handleToggleQuickWithCatchup(habit)}
                 onStepValue={(delta) => void stepHabitValue(habit.id, selectedDate, delta)}
                 onUpdatePrayerInsights={(insights) =>
                   void updatePrayerInsights(habit.id, selectedDate, insights)
@@ -461,6 +525,24 @@ export const SimpleDashboard: React.FC<SimpleDashboardProps> = ({
         habit={detailHabit}
         log={detailHabit ? logIndex.get(`${detailHabit.id}_${selectedDate}`) : undefined}
         dateKey={selectedDate}
+      />
+
+      <PrayerCatchupModal
+        open={Boolean(catchupState)}
+        habit={catchupState?.habit ?? null}
+        unloggedDates={catchupState?.dates ?? []}
+        onResolveDate={handleResolveCatchup}
+        onDismissDate={handleDismissCatchupDate}
+        onClose={() => {
+          if (catchupState && catchupState.dates.length > 0) {
+            handleDismissCatchupDate(
+              catchupState.habit.id,
+              catchupState.dates[0]
+            );
+          } else {
+            setCatchupState(null);
+          }
+        }}
       />
     </div>
   );

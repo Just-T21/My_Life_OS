@@ -4,6 +4,7 @@ import {
   createDefaultHabitLibrary,
   createDefaultSettings,
 } from '../src/core/constants/defaults';
+import { addDays, getTodayKey } from '../src/core/domain/date';
 import { AppDataSnapshot, StorageAdapter } from '../src/core/storage/adapter';
 import {
   AchievementUnlock,
@@ -464,6 +465,72 @@ describe('MY LIFE OS UI Integration Flows', () => {
     await waitFor(() => {
       expect(screen.getByText('7.5 ساعة (نوم متوازن)')).toBeInTheDocument();
       expect(screen.getByText('محفوظة لهذا اليوم')).toBeInTheDocument();
+    });
+  });
+
+  it('shows contextual catch-up modal when checking today prayer with yesterday unlogged and tracks Qada in Analytics', async () => {
+    const today = getTodayKey();
+    const yesterday = addDays(today, -1);
+    await sharedMemAdapter.saveHabit({
+      id: 'h_asr_test',
+      title: 'صلاة العصر',
+      description: '',
+      kind: 'habit',
+      type: 'boolean',
+      category: 'worship',
+      icon: 'CloudSun',
+      color: '#0f766e',
+      targetValue: 1,
+      targetUnit: 'مرة',
+      scheduleType: 'daily',
+      scheduleDays: [],
+      weeklyTarget: 7,
+      customIntervalDays: 1,
+      startDate: yesterday,
+      prayerKey: 'asr',
+      autoPrayerTime: true,
+      reminderEnabled: false,
+      sortOrder: 0,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('صلاة العصر')).toBeInTheDocument();
+    });
+    // Today view stays clean on open (no catchup popup before checking!)
+    expect(
+      screen.queryByText('لم تسجّل صلاة العصر في ذلك اليوم — هل صليتها؟')
+    ).not.toBeInTheDocument();
+
+    // Check off today's Asr -> contextual blurred catch-up popup opens for yesterday!
+    fireEvent.click(screen.getByLabelText('تسجيل صلاة العصر'));
+    await waitFor(() => {
+      expect(
+        screen.getByText('لم تسجّل صلاة العصر في ذلك اليوم — هل صليتها؟')
+      ).toBeInTheDocument();
+    });
+
+    // Mark yesterday's Asr as missed (Qada)
+    fireEvent.click(screen.getByText('فاتتني — أضف للقضاء'));
+    await waitFor(() => {
+      expect(
+        screen.queryByText('لم تسجّل صلاة العصر في ذلك اليوم — هل صليتها؟')
+      ).not.toBeInTheDocument();
+    });
+
+    // Navigate to Analytics -> Prayer Insights shows 1 Qada prayer & allows resolving it
+    fireEvent.click(screen.getAllByText('التحليلات')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('1 صلاة تحتاج قضاء')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('تم القضاء'));
+    await waitFor(() => {
+      expect(screen.getByText('لا توجد صلوات فائتة للقضاء ✓')).toBeInTheDocument();
     });
   });
 });

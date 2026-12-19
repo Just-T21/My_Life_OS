@@ -13,6 +13,7 @@ import {
   computeHabitAnalytics,
   computeOverallAnalytics,
   computePrayerInsights,
+  computePrayerQadaSummary,
 } from '../../core/domain/analytics';
 import { addDays, getTodayKey } from '../../core/domain/date';
 import { computeHiddenPatterns } from '../../core/domain/patternInsights';
@@ -23,7 +24,7 @@ import { HiddenPatternsSection } from './HiddenPatternsSection';
 import { PrayerInsightsCard } from './PrayerInsightsCard';
 
 export const AnalyticsView: React.FC = () => {
-  const { habits, logs, dailyReviews, settings } = useApp();
+  const { habits, logs, dailyReviews, settings, checkInHabit } = useApp();
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
   const today = getTodayKey();
 
@@ -50,6 +51,11 @@ export const AnalyticsView: React.FC = () => {
     const start = addDays(today, -(rangeDays - 1));
     return computePrayerInsights(habits, logs, start, today);
   }, [habits, logs, rangeDays, today]);
+
+  const prayerQadaSummary = useMemo(
+    () => computePrayerQadaSummary(habits, logs, today),
+    [habits, logs, today]
+  );
 
   const intelligenceMode = settings.intelligenceMode ?? 'classic';
   const hiddenPatternsReport = useMemo(
@@ -226,8 +232,25 @@ export const AnalyticsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Prayer Insights (On-time & Congregation, non-scoring) */}
-      <PrayerInsightsCard insights={prayerInsights} />
+      {/* Prayer Insights (On-time, Congregation & Qada Tracker, non-scoring) */}
+      <PrayerInsightsCard
+        insights={prayerInsights}
+        qada={prayerQadaSummary}
+        onResolveQada={async (habitId, dateKey) => {
+          await checkInHabit(habitId, dateKey, 'completed', 1, undefined, {
+            prayerTiming: 'late',
+          });
+        }}
+        onResolveUnlogged={async (habitId, dateKey, resolution) => {
+          if (resolution.type === 'completed') {
+            await checkInHabit(habitId, dateKey, 'completed', 1, undefined, {
+              prayerTiming: resolution.timing,
+            });
+          } else {
+            await checkInHabit(habitId, dateKey, 'incomplete', 0);
+          }
+        }}
+      />
 
       {/* Conflict-Free Pattern Mining, Sleep/Rating Charts & Optional Deep AI Analyst */}
       {intelligenceMode !== 'classic' && hiddenPatternsReport && (

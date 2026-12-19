@@ -1,19 +1,38 @@
-import React from 'react';
-import { Clock, Users } from 'lucide-react';
-import { PrayerInsightsSummary } from '../../core/domain/analytics';
+import React, { useState } from 'react';
+import { Check, ChevronDown, ChevronUp, Clock, History, Users } from 'lucide-react';
+import {
+  PrayerInsightsSummary,
+  PrayerQadaSummary,
+} from '../../core/domain/analytics';
+import { formatArabicDayMonth } from '../../core/domain/date';
 import { PRAYER_LABELS_AR } from '../../core/domain/prayerTimes';
-import { PrayerKey } from '../../core/types/domain';
+import { PrayerKey, PrayerTiming } from '../../core/types/domain';
 
 interface PrayerInsightsCardProps {
   insights: PrayerInsightsSummary;
+  qada?: PrayerQadaSummary;
+  onResolveQada?: (habitId: string, dateKey: string) => Promise<void>;
+  onResolveUnlogged?: (
+    habitId: string,
+    dateKey: string,
+    resolution: { type: 'completed'; timing: PrayerTiming } | { type: 'missed' }
+  ) => Promise<void>;
 }
 
 const PRAYER_ORDER: PrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
 export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
   insights,
+  qada,
+  onResolveQada,
+  onResolveUnlogged,
 }) => {
-  if (insights.totalCompletedPrayers === 0) return null;
+  const [showUnloggedPast, setShowUnloggedPast] = useState(false);
+
+  const hasQadaSection = Boolean(
+    qada && (qada.totalMissed > 0 || qada.totalUnloggedPast > 0)
+  );
+  if (insights.totalCompletedPrayers === 0 && !hasQadaSection) return null;
 
   const topSoloPrayers = PRAYER_ORDER.filter((k) => insights.perPrayer[k].solo > 0)
     .sort((a, b) => insights.perPrayer[b].solo - insights.perPrayer[a].solo)
@@ -191,6 +210,186 @@ export const PrayerInsightsCard: React.FC<PrayerInsightsCardProps> = ({
                     `${PRAYER_LABELS_AR[k]} (${insights.perPrayer[k].late})`
                 )
                 .join('، ')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Qada (Confirmed Missed Prayers) & Past Unlogged Prayers */}
+      {qada && (
+        <div
+          className="pt-3 border-t space-y-3"
+          style={{ borderColor: 'var(--border-color)' }}
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="text-xs font-bold flex items-center gap-1.5">
+              <History className="w-4 h-4" style={{ color: 'var(--danger)' }} />
+              <span>سجل القضاء (صلوات فاتتك)</span>
+            </div>
+            <span
+              className="text-[11px] px-2.5 py-0.5 rounded-full font-bold tabular-nums"
+              style={{
+                backgroundColor:
+                  qada.totalMissed > 0 ? 'var(--danger-soft)' : 'var(--success-soft)',
+                color: qada.totalMissed > 0 ? 'var(--danger)' : 'var(--success)',
+              }}
+            >
+              {qada.totalMissed > 0
+                ? `${qada.totalMissed} صلاة تحتاج قضاء`
+                : 'لا توجد صلوات فائتة للقضاء ✓'}
+            </span>
+          </div>
+
+          {qada.totalMissed > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {PRAYER_ORDER.filter((k) => qada.missedByPrayer[k] > 0).map((k) => (
+                  <span
+                    key={k}
+                    className="text-[11px] px-2.5 py-1 rounded-lg border font-semibold tabular-nums"
+                    style={{
+                      backgroundColor: 'var(--bg-app)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {PRAYER_LABELS_AR[k]}: {qada.missedByPrayer[k]}
+                  </span>
+                ))}
+              </div>
+
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pl-1">
+                {qada.missedEntries.map((entry) => (
+                  <div
+                    key={`${entry.habitId}_${entry.date}`}
+                    className="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--bg-app)',
+                      borderColor: 'var(--border-color)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold">{entry.title}</span>
+                      <span className="text-[11px] mr-2" style={{ color: 'var(--text-muted)' }}>
+                        • {formatArabicDayMonth(entry.date)}
+                      </span>
+                    </div>
+                    {onResolveQada && (
+                      <button
+                        type="button"
+                        onClick={() => void onResolveQada(entry.habitId, entry.date)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        style={{
+                          backgroundColor: 'var(--success-soft)',
+                          color: 'var(--success)',
+                        }}
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>تم القضاء</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {qada.totalUnloggedPast > 0 && (
+            <div
+              className="p-3 rounded-xl border space-y-2"
+              style={{
+                backgroundColor: 'var(--bg-app)',
+                borderColor: 'var(--border-color)',
+              }}
+            >
+              <button
+                type="button"
+                aria-expanded={showUnloggedPast}
+                onClick={() => setShowUnloggedPast((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer"
+              >
+                <span style={{ color: 'var(--warning)' }}>
+                  صلوات من أيام سابقة لم تُسجّل ({qada.totalUnloggedPast}) — هل صليتها؟
+                </span>
+                {showUnloggedPast ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </button>
+
+              {showUnloggedPast && (
+                <div className="space-y-1.5 pt-1 max-h-64 overflow-y-auto pl-1">
+                  {qada.unloggedPastEntries.slice(0, 15).map((entry) => (
+                    <div
+                      key={`${entry.habitId}_${entry.date}`}
+                      className="p-2 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-color)',
+                      }}
+                    >
+                      <div>
+                        <span className="font-bold">{entry.title}</span>
+                        <span className="mr-1.5" style={{ color: 'var(--text-muted)' }}>
+                          ({formatArabicDayMonth(entry.date)})
+                        </span>
+                      </div>
+                      {onResolveUnlogged && (
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onResolveUnlogged(entry.habitId, entry.date, {
+                                type: 'completed',
+                                timing: 'on_time',
+                              })
+                            }
+                            className="px-2 py-1 rounded-md font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--success-soft)',
+                              color: 'var(--success)',
+                            }}
+                          >
+                            في وقتها
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onResolveUnlogged(entry.habitId, entry.date, {
+                                type: 'completed',
+                                timing: 'late',
+                              })
+                            }
+                            className="px-2 py-1 rounded-md font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--warning-soft)',
+                              color: 'var(--warning)',
+                            }}
+                          >
+                            بعد الوقت
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void onResolveUnlogged(entry.habitId, entry.date, {
+                                type: 'missed',
+                              })
+                            }
+                            className="px-2 py-1 rounded-md font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--danger-soft)',
+                              color: 'var(--danger)',
+                            }}
+                          >
+                            فاتتني (قضاء)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
