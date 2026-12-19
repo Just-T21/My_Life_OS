@@ -4,6 +4,7 @@ import {
   Coordinates,
   Madhab,
   PrayerTimes,
+  SunnahTimes,
 } from 'adhan';
 import { Habit, PrayerCityId, PrayerKey, PrayerTiming } from '../types/domain';
 import { getTodayKey, parseDateKey } from './date';
@@ -200,7 +201,7 @@ export function getDuhaWindow(
   const times = getCityPrayerTimes(dateKey, cityId);
   return {
     start: addMinutesToHHmm(times.sunrise, 15),
-    end: addMinutesToHHmm(times.dhuhr, -10),
+    end: addMinutesToHHmm(times.dhuhr, -15),
   };
 }
 
@@ -302,4 +303,99 @@ export function inferPrayerTimingForNow(
       if (currentHHmm < times.isha) return undefined;
       return 'on_time';
   }
+}
+
+export interface PrayerEndTrigger {
+  kind: PrayerKey | 'duha';
+  endTimeHHmm: string;
+  triggerTimeHHmm: string;
+  crossesMidnight: boolean;
+  /** Minutes from 00:00 of `dateKey` (>= 1440 if Islamic midnight crosses into next day) */
+  endMinutesFromDateStart: number;
+  triggerMinutesFromDateStart: number;
+  /** Exact epoch timestamp (ms) ready for native APK LocalNotifications scheduling */
+  exactTriggerTimestampMs: number;
+}
+
+function formatDateKeyInZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function hhmmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+/**
+ * Computes the exact pre-expiration reminder trigger for any prayer or Duha habit
+ * (Fajr -> Sunrise, Duha -> Dhuhr - 15m, Dhuhr -> Asr, Asr -> Maghrib,
+ * Maghrib -> Isha, Isha -> Islamic Midnight).
+ * Preserves exact user-selected minutes (e.g. 23m) for native APK precision.
+ */
+export function computePrayerEndReminderTrigger(
+  habit: Pick<Habit, 'prayerKey' | 'title'>,
+  dateKey: string = getTodayKey(),
+  cityId: PrayerCityId = 'cairo',
+  minutesBeforeEnd: number = 20
+): PrayerEndTrigger | null {
+  const pKey = detectPrayerKey(habit);
+  const duha = !pKey && isDuhaHabit(habit);
+  if (!pKey && !duha) return null;
+
+  const clampedMinutes = Math.max(1, Math.min(120, Math.round(minutesBeforeEnd || 20)));
+  const city = PRAYER_CITIES[cityId] ?? PRAYER_CITIES.cairo;
+  const date = parseDateKey(dateKey);
+  const params = city.method();
+  params.madhab = Madhab.Shafi;
+  const times = new PrayerTimes(new Coordinates(city.lat, city.lng), date, params);
+  const sunnah = new SunnahTimes(times);
+
+  let endDate: Date;
+  if (duha) {
+    endDate = new Date(times.dhuhr.getTime() - 15 * 60_000);
+  } else {
+    switch (pKey!) {
+      case 'fajr':
+        endDate = times.sunrise;
+        break;
+      case 'dhuhr':
+        endDate = times.asr;
+        break;
+      case 'asr':
+        endDate = times.maghrib;
+        break;
+      case 'maghrib':
+        endDate = times.isha;
+        break;
+      case 'isha':
+        endDate = sunnah.middleOfTheNight;
+        break;
+    }
+  }
+
+  const endTimeHHmm = formatHHmmInZone(endDate, city.timeZone);
+  const exactTriggerTimestampMs = endDate.getTime() - clampedMinutes * 60_000;
+  const triggerTimeHHmm = formatHHmmInZone(new Date(exactTriggerTimestampMs), city.timeZone);
+
+  const endDateKey = formatDateKeyInZone(endDate, city.timeZone);
+  const crossesMidnight = endDateKey > dateKey;
+  const endMinutesFromDateStart =
+    hhmmToMinutes(endTimeHHmm) + (crossesMidnight ? 24 * 60 : 0);
+
+  return {
+    kind: pKey ?? 'duha',
+    endTimeHHmm,
+    triggerTimeHHmm,
+    crossesMidnight,
+    endMinutesFromDateStart,
+    triggerMinutesFromDateStart: endMinutesFromDateStart - clampedMinutes,
+    exactTriggerTimestampMs,
+  };
 }

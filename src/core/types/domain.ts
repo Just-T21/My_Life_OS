@@ -174,6 +174,8 @@ export interface UserSettings {
   language: 'ar' | 'en';
   dailySummaryReminderEnabled: boolean;
   dailySummaryReminderTime: string;
+  prayerEndReminderEnabled?: boolean;
+  prayerEndReminderMinutes?: number;
   dashboardWidgets: DashboardWidgetConfig[];
   updatedAt: string;
 }

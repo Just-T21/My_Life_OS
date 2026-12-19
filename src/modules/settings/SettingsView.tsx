@@ -59,6 +59,13 @@ export const SettingsView: React.FC = () => {
   const pushSupport = getWebPushSupport();
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [prayerEndMinutesDraft, setPrayerEndMinutesDraft] = useState(
+    String(settings.prayerEndReminderMinutes ?? 20)
+  );
+
+  useEffect(() => {
+    setPrayerEndMinutesDraft(String(settings.prayerEndReminderMinutes ?? 20));
+  }, [settings.prayerEndReminderMinutes]);
 
   useEffect(() => {
     let active = true;
@@ -487,6 +494,139 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
+        {/* Prayer-End Rescue Reminder (Opt-in, custom minutes 1..120) */}
+        <div
+          className="p-3 rounded-xl border space-y-2.5"
+          style={{
+            backgroundColor: 'var(--bg-app)',
+            borderColor: settings.prayerEndReminderEnabled
+              ? 'var(--accent)'
+              : 'var(--border-color)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold">تنبيه قبل انتهاء وقت الصلاة</div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                تنبيه إنقاذ إذا لم تسجّل الصلاة (الفجر قبل الشروق، الضحى قبل الظهر بـ 15د، والعشاء قبل منتصف الليل الشرعي)
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="تفعيل تنبيه قبل انتهاء وقت الصلاة"
+              checked={Boolean(settings.prayerEndReminderEnabled)}
+              onChange={(e) =>
+                void updateSettings({
+                  prayerEndReminderEnabled: e.target.checked,
+                })
+              }
+              className="w-4 h-4 accent-[var(--accent)] cursor-pointer shrink-0"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+            <label
+              htmlFor="prayer-end-minutes"
+              className="text-xs font-medium"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              التذكير قبل انتهاء الوقت بـ (دقيقة)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="prayer-end-minutes"
+                aria-label="عدد الدقائق قبل انتهاء وقت الصلاة"
+                type="number"
+                min={1}
+                max={120}
+                value={prayerEndMinutesDraft}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPrayerEndMinutesDraft(val);
+                  if (val.trim() === '') return;
+                  const parsed = Number(val);
+                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 120) {
+                    void updateSettings({
+                      prayerEndReminderMinutes: Math.round(parsed),
+                    });
+                  }
+                }}
+                onBlur={() => {
+                  const parsed = Number(prayerEndMinutesDraft);
+                  const clamped =
+                    Number.isFinite(parsed) && prayerEndMinutesDraft.trim() !== ''
+                      ? Math.max(1, Math.min(120, Math.round(parsed)))
+                      : (settings.prayerEndReminderMinutes ?? 20);
+                  setPrayerEndMinutesDraft(String(clamped));
+                  if (clamped !== (settings.prayerEndReminderMinutes ?? 20)) {
+                    void updateSettings({ prayerEndReminderMinutes: clamped });
+                  }
+                }}
+                className="w-20 px-2.5 py-1 rounded-lg text-xs font-semibold border outline-none text-center tabular-nums"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                دقيقة (الافتراضي 20)
+              </span>
+            </div>
+          </div>
+
+          {(() => {
+            const mins = settings.prayerEndReminderMinutes ?? 20;
+            if (mins % 5 === 0) return null;
+            const lower5 = Math.max(5, Math.floor(mins / 5) * 5);
+            const upper5 = Math.min(120, Math.ceil(mins / 5) * 5);
+            return (
+              <div
+                className="p-2.5 rounded-lg text-[11px] space-y-2 border"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <div>
+                  على نسخة الويب الحالية يتم الفحص كل 5 دقائق، لذا سيصلك التذكير أقرب ما يكون بين{' '}
+                  <strong>{lower5}</strong> و<strong>{upper5}</strong> دقيقة قبل انتهاء الوقت. القيمة المحفوظة (
+                  <strong>{mins} دقيقة</strong>) ستعمل بدقة تامة في تطبيق الموبايل الكامل (APK).
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => void updateSettings({ prayerEndReminderMinutes: lower5 })}
+                    className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                    style={{
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--accent)',
+                      backgroundColor: 'var(--accent-soft)',
+                    }}
+                  >
+                    تقريب إلى {lower5} دقيقة
+                  </button>
+                  {upper5 !== lower5 && (
+                    <button
+                      type="button"
+                      onClick={() => void updateSettings({ prayerEndReminderMinutes: upper5 })}
+                      className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                      style={{
+                        borderColor: 'var(--border-color)',
+                        color: 'var(--accent)',
+                        backgroundColor: 'var(--accent-soft)',
+                      }}
+                    >
+                      تقريب إلى {upper5} دقيقة
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+
         <div className="flex items-center justify-between gap-3 pt-1">
           <div>
             <div className="text-xs font-semibold">تذكير يومي مجمّع</div>
@@ -533,7 +673,7 @@ export const SettingsView: React.FC = () => {
         >
           <Info className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            كل الإشعارات اختيارية ومغلقة افتراضيًا. لتلقي تنبيه لعادة أو صلاة معينة، افتح «تخصيص» داخل العادة وفعّل «تذكير بإشعار عند موعد هذه العادة». على الآيفون (iOS) يلزم تثبيت الموقع على الشاشة الرئيسية أولاً.
+            كل الإشعارات اختيارية ومغلقة افتراضيًا. لتلقي تنبيه عند <strong>دخول موعد</strong> عادة أو صلاة، افتح «تخصيص» داخل العادة وفعّل «تذكير بإشعار عند موعد هذه العادة»؛ أما <strong>تنبيه قبل انتهاء وقت الصلاة</strong> بالأعلى فيعمل بشكل مستقل عن تنبيهات دخول الوقت. على الآيفون (iOS) يلزم تثبيت الموقع على الشاشة الرئيسية أولاً.
           </span>
         </div>
       </div>

@@ -104,6 +104,8 @@ export function createDefaultSettings(): UserSettings {
     language: 'ar',
     dailySummaryReminderEnabled: false,
     dailySummaryReminderTime: '21:00',
+    prayerEndReminderEnabled: false,
+    prayerEndReminderMinutes: 20,
     dashboardWidgets: DEFAULT_DASHBOARD_WIDGETS,
     updatedAt: new Date().toISOString(),
   };

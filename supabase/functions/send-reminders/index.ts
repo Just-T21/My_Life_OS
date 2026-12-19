@@ -5,6 +5,7 @@ import {
   Coordinates,
   Madhab,
   PrayerTimes,
+  SunnahTimes,
 } from 'npm:adhan@4.4.3';
 import webpush from 'npm:web-push@3.6.7';
 
@@ -124,8 +125,11 @@ interface LogPayload {
 
 interface SettingsPayload {
   prayerCity?: PrayerCityId;
+  timeFormat?: '12h' | '24h';
   dailySummaryReminderEnabled?: boolean;
   dailySummaryReminderTime?: string;
+  prayerEndReminderEnabled?: boolean;
+  prayerEndReminderMinutes?: number;
 }
 
 interface SubscriptionRow {
@@ -207,13 +211,49 @@ function hhmmToMinutes(hhmm?: string): number | null {
   return h * 60 + m;
 }
 
-function getCityPrayerTimes(dateKey: string, cityId: PrayerCityId): Record<PrayerKey | 'sunrise', string> {
+function formatDateKeyInZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatTimeForDisplay(hhmm?: string, timeFormat: '12h' | '24h' = '24h'): string {
+  if (!hhmm) return '';
+  if (timeFormat === '24h') return hhmm;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!match) return hhmm;
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  const suffix = hour24 >= 12 ? 'م' : 'ص';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${minute} ${suffix}`;
+}
+
+function getCityPrayerTimes(
+  dateKey: string,
+  cityId: PrayerCityId
+): Record<PrayerKey | 'sunrise' | 'middleOfTheNight', string> & {
+  middleOfTheNightCrossesMidnight: boolean;
+} {
   const city = PRAYER_CITIES[cityId] ?? PRAYER_CITIES.cairo;
   const [y, m, d] = dateKey.split('-').map(Number);
   const date = new Date(y, m - 1, d, 12, 0, 0);
   const params = city.method();
   params.madhab = Madhab.Shafi;
   const times = new PrayerTimes(new Coordinates(city.lat, city.lng), date, params);
+  const sunnah = new SunnahTimes(times);
+  const midnightDateKey = formatDateKeyInZone(sunnah.middleOfTheNight, city.timeZone);
 
   return {
     fajr: formatHHmmInZone(times.fajr, city.timeZone),
@@ -222,6 +262,8 @@ function getCityPrayerTimes(dateKey: string, cityId: PrayerCityId): Record<Praye
     asr: formatHHmmInZone(times.asr, city.timeZone),
     maghrib: formatHHmmInZone(times.maghrib, city.timeZone),
     isha: formatHHmmInZone(times.isha, city.timeZone),
+    middleOfTheNight: formatHHmmInZone(sunnah.middleOfTheNight, city.timeZone),
+    middleOfTheNightCrossesMidnight: midnightDateKey > dateKey,
   };
 }
 
@@ -419,12 +461,14 @@ Deno.serve(async (req: Request) => {
         const timeZone =
           sub.timezone || PRAYER_CITIES[cityId]?.timeZone || 'Africa/Cairo';
         const zoned = getZonedNow(now, timeZone);
+        const prevDateKey = addDaysToDateKey(zoned.dateKey, -1);
         const prayerTimes = getCityPrayerTimes(zoned.dateKey, cityId);
+        const timeFormat = settings.timeFormat === '12h' ? '12h' : '24h';
 
         const prevMap = sub.last_notified_map ?? {};
         const nextMap: Record<string, string> = {};
         for (const [k, v] of Object.entries(prevMap)) {
-          if (k.startsWith(zoned.dateKey)) {
+          if (k.startsWith(zoned.dateKey) || k.startsWith(prevDateKey)) {
             nextMap[k] = v;
           }
         }
@@ -438,6 +482,7 @@ Deno.serve(async (req: Request) => {
 
         const messages: Array<{ key: string; title: string; body: string; tag: string }> = [];
 
+        // A) Scheduled start-time reminder (opt-in per habit)
         for (const habit of remainingHabits) {
           if (!habit.reminderEnabled) continue;
 
@@ -457,12 +502,110 @@ Deno.serve(async (req: Request) => {
           const dedupeKey = `${zoned.dateKey}:habit:${habit.id}`;
           if (nextMap[dedupeKey]) continue;
 
+          const displayTime = formatTimeForDisplay(targetHHmm, timeFormat);
           messages.push({
             key: dedupeKey,
             title: pKey ? `حان الآن موعد ${habit.title}` : `تذكير: ${habit.title}`,
-            body: targetHHmm ? `الموعد المحدد: ${targetHHmm} — MY LIFE OS` : 'MY LIFE OS',
+            body: displayTime ? `الموعد المحدد: ${displayTime} — MY LIFE OS` : 'MY LIFE OS',
             tag: `habit-${habit.id}-${zoned.dateKey}`,
           });
+        }
+
+        // B) Independent Prayer-End Rescue Reminder (opt-in in Settings, any 1..120m before end)
+        if (settings.prayerEndReminderEnabled) {
+          const minsBefore = Math.max(
+            1,
+            Math.min(120, Math.round(settings.prayerEndReminderMinutes ?? 20))
+          );
+
+          const evaluatePrayerEnd = (
+            habit: HabitPayload,
+            targetDateKey: string,
+            endHHmm: string,
+            endMinutesFromStart: number,
+            currentMinRelativeToTargetDate: number
+          ) => {
+            const triggerMin = endMinutesFromStart - minsBefore;
+            if (
+              currentMinRelativeToTargetDate >= triggerMin &&
+              currentMinRelativeToTargetDate < endMinutesFromStart &&
+              currentMinRelativeToTargetDate < triggerMin + 10
+            ) {
+              const dedupeKey = `${targetDateKey}:ending:${habit.id}`;
+              if (nextMap[dedupeKey]) return;
+              const remainingMin = Math.max(
+                1,
+                endMinutesFromStart - currentMinRelativeToTargetDate
+              );
+              const displayEnd = formatTimeForDisplay(endHHmm, timeFormat);
+              messages.push({
+                key: dedupeKey,
+                title: `اقترب خروج وقت ${habit.title}`,
+                body: `متبقي حوالي ${remainingMin} دقيقة على انتهاء الوقت (${displayEnd}) — MY LIFE OS`,
+                tag: `prayer-end-${habit.id}-${targetDateKey}`,
+              });
+            }
+          };
+
+          for (const habit of remainingHabits) {
+            const pKey = detectPrayerKey(habit);
+            const duha = !pKey && isDuhaHabit(habit);
+            if (!pKey && !duha) continue;
+
+            let endHHmm: string;
+            let crossesMidnight = false;
+            if (duha) {
+              endHHmm = addMinutesToHHmm(prayerTimes.dhuhr, -15);
+            } else {
+              switch (pKey!) {
+                case 'fajr':
+                  endHHmm = prayerTimes.sunrise;
+                  break;
+                case 'dhuhr':
+                  endHHmm = prayerTimes.asr;
+                  break;
+                case 'asr':
+                  endHHmm = prayerTimes.maghrib;
+                  break;
+                case 'maghrib':
+                  endHHmm = prayerTimes.isha;
+                  break;
+                case 'isha':
+                  endHHmm = prayerTimes.middleOfTheNight;
+                  crossesMidnight = prayerTimes.middleOfTheNightCrossesMidnight;
+                  break;
+              }
+            }
+
+            const baseEndMin = hhmmToMinutes(endHHmm);
+            if (baseEndMin === null) continue;
+            const endMin = baseEndMin + (crossesMidnight ? 1440 : 0);
+            evaluatePrayerEnd(habit, zoned.dateKey, endHHmm, endMin, zoned.minutes);
+          }
+
+          // Check yesterday's Isha after midnight (00:00-02:59) if its Islamic midnight crossed 00:00
+          if (zoned.minutes < 180) {
+            const prevDayOfWeek = (zoned.dayOfWeek + 6) % 7;
+            const prevTimes = getCityPrayerTimes(prevDateKey, cityId);
+            const prevEndBase = hhmmToMinutes(prevTimes.middleOfTheNight);
+            if (prevTimes.middleOfTheNightCrossesMidnight && prevEndBase !== null) {
+              const prevDueIsha = habits.filter(
+                (h) =>
+                  detectPrayerKey(h) === 'isha' &&
+                  isHabitDueOnDate(h, prevDateKey, prevDayOfWeek) &&
+                  !doneOrSkippedByDate.has(`${h.id}_${prevDateKey}`)
+              );
+              for (const habit of prevDueIsha) {
+                evaluatePrayerEnd(
+                  habit,
+                  prevDateKey,
+                  prevTimes.middleOfTheNight,
+                  prevEndBase + 1440,
+                  zoned.minutes + 1440
+                );
+              }
+            }
+          }
         }
 
         if (settings.dailySummaryReminderEnabled && remainingHabits.length > 0) {

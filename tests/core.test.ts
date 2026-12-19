@@ -18,6 +18,7 @@ import {
   sortHabitsForDisplay,
 } from '../src/core/domain/schedule';
 import {
+  computePrayerEndReminderTrigger,
   detectPrayerKey,
   getCairoPrayerTimes,
   getCityPrayerTimes,
@@ -390,10 +391,14 @@ describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
     expect(cairo.fajr).not.toBe(makkah.fajr);
   });
 
-  it('computes Duha time window and flags expiration after endTime', () => {
+  it('computes Duha time window (15m before Dhuhr) and flags expiration after endTime', () => {
     const duhaHabit = makeHabit({ title: 'صلاة الضحى' });
     const window = getDuhaWindow('2026-12-06', 'cairo');
+    const cairo = getCityPrayerTimes('2026-12-06', 'cairo');
     expect(window.start < window.end).toBe(true);
+    const [dh, dm] = cairo.dhuhr.split(':').map(Number);
+    const [eh, em] = window.end.split(':').map(Number);
+    expect(dh * 60 + dm - (eh * 60 + em)).toBe(15);
 
     const duringDuha = new Date(2026, 11, 6, 9, 0, 0);
     const afterDuha = new Date(2026, 11, 6, 13, 0, 0);
@@ -404,6 +409,40 @@ describe('Smart Classifier & Non-Scoring Prayer Insights', () => {
     expect(
       isHabitWindowExpired(duhaHabit, '2026-12-06', 'cairo', afterDuha).expired
     ).toBe(true);
+  });
+
+  it('computes exact prayer-end reminder triggers for Fajr, Duha, and Isha (Islamic midnight)', () => {
+    const fajrTrigger = computePrayerEndReminderTrigger(
+      { title: 'صلاة الفجر', prayerKey: 'fajr' },
+      '2026-12-06',
+      'cairo',
+      23
+    );
+    expect(fajrTrigger).not.toBeNull();
+    expect(
+      fajrTrigger!.endMinutesFromDateStart - fajrTrigger!.triggerMinutesFromDateStart
+    ).toBe(23);
+
+    const duhaTrigger = computePrayerEndReminderTrigger(
+      { title: 'صلاة الضحى' },
+      '2026-12-06',
+      'cairo',
+      20
+    );
+    expect(duhaTrigger?.kind).toBe('duha');
+    expect(duhaTrigger?.endTimeHHmm).toBe(getDuhaWindow('2026-12-06', 'cairo').end);
+
+    const ishaSummerTrigger = computePrayerEndReminderTrigger(
+      { title: 'صلاة العشاء', prayerKey: 'isha' },
+      '2026-06-21',
+      'cairo',
+      23
+    );
+    expect(ishaSummerTrigger?.kind).toBe('isha');
+    expect(
+      ishaSummerTrigger!.endMinutesFromDateStart -
+        ishaSummerTrigger!.triggerMinutesFromDateStart
+    ).toBe(23);
   });
 });
 

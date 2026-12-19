@@ -269,6 +269,28 @@ describe('MY LIFE OS UI Integration Flows', () => {
     });
     const updatedSnapshot = await sharedMemAdapter.loadAll();
     expect(updatedSnapshot.settings.timeFormat).toBe('12h');
+
+    // Prayer-end rescue reminder starts OFF with 20m default, accepts 23m & shows web 5m snap options
+    const prayerEndCheckbox = screen.getByLabelText('تفعيل تنبيه قبل انتهاء وقت الصلاة');
+    expect(prayerEndCheckbox).not.toBeChecked();
+    fireEvent.click(prayerEndCheckbox);
+
+    const minsInput = screen.getByLabelText('عدد الدقائق قبل انتهاء وقت الصلاة');
+    expect(minsInput).toHaveValue(20);
+    fireEvent.change(minsInput, { target: { value: '23' } });
+
+    await waitFor(() => {
+      expect(screen.getByText('تقريب إلى 20 دقيقة')).toBeInTheDocument();
+      expect(screen.getByText('تقريب إلى 25 دقيقة')).toBeInTheDocument();
+    });
+    const saved23 = await sharedMemAdapter.loadAll();
+    expect(saved23.settings.prayerEndReminderEnabled).toBe(true);
+    expect(saved23.settings.prayerEndReminderMinutes).toBe(23);
+
+    fireEvent.click(screen.getByText('تقريب إلى 25 دقيقة'));
+    await waitFor(() => {
+      expect(minsInput).toHaveValue(25);
+    });
   });
 
   it('shows WelcomeAuthScreen when cloud is configured and allows entering as Guest', async () => {
