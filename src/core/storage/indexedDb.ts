@@ -38,6 +38,26 @@ export type SyncMutation =
   | { id: string; op: 'saveSettings'; payload: UserSettings }
   | { id: string; op: 'saveAchievements'; payload: AchievementUnlock[] };
 
+export interface CloudSyncState {
+  userId: string;
+  lastSyncAt: string;
+  lastReconcileAt?: string;
+}
+
+export interface LocalDeltaApplyInput {
+  habits?: Habit[];
+  logs?: HabitLog[];
+  library?: HabitLibraryItem[];
+  settings?: UserSettings;
+  achievements?: AchievementUnlock[];
+  validRemoteIds?: {
+    habitIds: Set<string>;
+    logIds: Set<string>;
+    libraryIds: Set<string>;
+    achievementIds: Set<string>;
+  };
+}
+
 type StoreName = (typeof STORES)[keyof typeof STORES];
 
 export class IndexedDbStorageAdapter implements StorageAdapter {
@@ -98,6 +118,73 @@ export class IndexedDbStorageAdapter implements StorageAdapter {
   async clearOutbox(): Promise<void> {
     const db = await this.getDb();
     await db.clear(STORES.outbox);
+  }
+
+  async getSyncState(): Promise<CloudSyncState | null> {
+    const db = await this.getDb();
+    const record = (await db.get(STORES.meta, 'cloud_sync_state')) as
+      | { key: string; value: CloudSyncState }
+      | undefined;
+    return record?.value ?? null;
+  }
+
+  async setSyncState(state: CloudSyncState | null): Promise<void> {
+    const db = await this.getDb();
+    if (!state) {
+      await db.delete(STORES.meta, 'cloud_sync_state');
+    } else {
+      await db.put(STORES.meta, { key: 'cloud_sync_state', value: state });
+    }
+  }
+
+  async applyDelta(input: LocalDeltaApplyInput): Promise<AppDataSnapshot> {
+    const db = await this.getDb();
+    const storeNames: StoreName[] = [
+      STORES.habits,
+      STORES.logs,
+      STORES.library,
+      STORES.settings,
+      STORES.achievements,
+      STORES.meta,
+    ];
+    const tx = db.transaction(storeNames, 'readwrite');
+
+    for (const h of input.habits ?? []) {
+      await tx.objectStore(STORES.habits).put(h);
+    }
+    for (const l of input.logs ?? []) {
+      await tx.objectStore(STORES.logs).put(l);
+    }
+    for (const item of input.library ?? []) {
+      await tx.objectStore(STORES.library).put(item);
+    }
+    if (input.settings) {
+      await tx.objectStore(STORES.settings).put(input.settings);
+    }
+    for (const a of input.achievements ?? []) {
+      await tx.objectStore(STORES.achievements).put(a);
+    }
+
+    if (input.validRemoteIds) {
+      const { habitIds, logIds, libraryIds, achievementIds } = input.validRemoteIds;
+      const pruneStore = async (store: StoreName, validIds: Set<string>) => {
+        const objStore = tx.objectStore(store);
+        const keys = (await objStore.getAllKeys()) as string[];
+        for (const key of keys) {
+          if (!validIds.has(key)) {
+            await objStore.delete(key);
+          }
+        }
+      };
+      await pruneStore(STORES.habits, habitIds);
+      await pruneStore(STORES.logs, logIds);
+      await pruneStore(STORES.library, libraryIds);
+      await pruneStore(STORES.achievements, achievementIds);
+    }
+
+    await tx.objectStore(STORES.meta).put({ key: 'library_seeded', value: true });
+    await tx.done;
+    return this.loadAll();
   }
 
   async cacheSnapshot(snapshot: AppDataSnapshot): Promise<void> {

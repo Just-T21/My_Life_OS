@@ -176,6 +176,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     createSupabaseAdapterIfConfigured()
   );
   const offlineCloudAdapterRef = useRef<OfflineFirstCloudAdapter | null>(null);
+  const lastCloudPullAtRef = useRef<number>(0);
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
 
   const [activeAdapter, setActiveAdapter] = useState<StorageAdapter>(
     localAdapterRef.current
@@ -302,6 +304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setError(null);
       try {
         const snapshot = await adapter.loadAll();
+        lastCloudPullAtRef.current = Date.now();
         applySnapshot(snapshot);
       } catch (err) {
         const msg = extractErrorMessage(err, 'تعذر تحميل البيانات المحفوظة');
@@ -322,8 +325,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const { data } = await supa.getClient().auth.getSession();
           if (mounted && data.session?.user) {
             const cloudAdapter = getOrCreateCloudAdapter(supa);
-            const snapshot = await cloudAdapter.loadAll();
+            const snapshot =
+              cloudAdapter instanceof OfflineFirstCloudAdapter
+                ? await cloudAdapter.loadAll({ reconcileMaxAgeMs: 5 * 60 * 1000 })
+                : await cloudAdapter.loadAll();
             if (!mounted) return;
+            lastCloudPullAtRef.current = Date.now();
             setCloudAuth({
               configured: true,
               email: data.session.user.email ?? null,
@@ -811,10 +818,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (supa: SupabaseStorageAdapter) => {
       const cloudAdapter = getOrCreateCloudAdapter(supa);
       const cloudSnapshot = await cloudAdapter.loadAll();
+      lastCloudPullAtRef.current = Date.now();
       if (cloudSnapshot.habits.length === 0 && cloudSnapshot.logs.length === 0) {
         const localBackup = await localAdapterRef.current.exportBackup();
         if (localBackup.habits.length > 0 || localBackup.logs.length > 0) {
           const migrated = await cloudAdapter.importBackup(localBackup);
+          lastCloudPullAtRef.current = Date.now();
           applySnapshot(migrated);
           notify('تم رفع بياناتك المحلية إلى السحابة تلقائيًا');
           return cloudAdapter;
@@ -826,29 +835,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [applySnapshot, getOrCreateCloudAdapter, notify]
   );
 
-  // Auto-refresh on tab focus + live Supabase Realtime subscription
+  // Auto-refresh on tab focus (throttled) + live Supabase Realtime subscription
   useEffect(() => {
     if (activeAdapter.mode !== 'supabase' || !cloudAuth.connected) return;
     const supa = supabaseAdapterRef.current;
+    const FOCUS_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
 
-    const refreshFromCloud = () => {
-      void activeAdapter.loadAll().then((snapshot) => {
-        applySnapshot(snapshot);
-      }).catch(() => {});
+    const refreshFromCloud = (reconcileIds = false) => {
+      if (inFlightRefreshRef.current) return;
+      lastCloudPullAtRef.current = Date.now();
+      const loadPromise =
+        activeAdapter instanceof OfflineFirstCloudAdapter
+          ? activeAdapter.loadAll(reconcileIds ? { reconcileIds: true } : undefined)
+          : activeAdapter.loadAll();
+
+      inFlightRefreshRef.current = loadPromise
+        .then((snapshot) => {
+          lastCloudPullAtRef.current = Date.now();
+          applySnapshot(snapshot);
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlightRefreshRef.current = null;
+        });
     };
 
     const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        refreshFromCloud();
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastCloudPullAtRef.current < FOCUS_SYNC_COOLDOWN_MS) {
+        return;
       }
+      refreshFromCloud(false);
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleRefresh = () => {
+    let pendingReconcile = false;
+    const scheduleRefresh = (payload?: { eventType?: string }) => {
+      const lastLocalWrite = offlineCloudAdapterRef.current?.getLastCloudWriteAt() ?? 0;
+      if (Date.now() - lastLocalWrite < 2500) {
+        return;
+      }
+      if (payload?.eventType === 'DELETE') {
+        pendingReconcile = true;
+      }
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(refreshFromCloud, 300);
+      debounceTimer = setTimeout(() => {
+        const shouldReconcile = pendingReconcile;
+        pendingReconcile = false;
+        refreshFromCloud(shouldReconcile);
+      }, 350);
     };
 
     const client = supa?.getClient();
@@ -886,7 +923,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void client.removeChannel(channel);
       }
     };
-  }, [activeAdapter, cloudAuth.connected]);
+  }, [activeAdapter, applySnapshot, cloudAuth.connected]);
 
   const signInCloud = useCallback(
     async (email: string, password: string) => {
@@ -968,6 +1005,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (supa) {
       await supa.getClient().auth.signOut();
     }
+    if (localAdapterRef.current instanceof IndexedDbStorageAdapter) {
+      await localAdapterRef.current.setSyncState(null);
+    }
     try {
       window.localStorage.removeItem('my_life_os_guest_mode');
     } catch {
@@ -984,9 +1024,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const supa = supabaseAdapterRef.current;
     if (!supa || !cloudAuth.connected) return;
     const cloudAdapter = getOrCreateCloudAdapter(supa);
-    await hydrateFromAdapter(cloudAdapter);
+    if (cloudAdapter instanceof OfflineFirstCloudAdapter) {
+      setLoading(true);
+      setError(null);
+      try {
+        const snapshot = await cloudAdapter.loadAll({ forceFull: true });
+        lastCloudPullAtRef.current = Date.now();
+        applySnapshot(snapshot);
+      } catch (err) {
+        setError(extractErrorMessage(err, 'تعذر المزامنة مع السحابة'));
+      } finally {
+        setLoading(false);
+      }
+    } else {
+      await hydrateFromAdapter(cloudAdapter);
+    }
     notify('تمت المزامنة مع السحابة بنجاح');
-  }, [cloudAuth.connected, getOrCreateCloudAdapter, hydrateFromAdapter, notify]);
+  }, [applySnapshot, cloudAuth.connected, getOrCreateCloudAdapter, hydrateFromAdapter, notify]);
 
   const uploadLocalToCloud = useCallback(async () => {
     const supa = supabaseAdapterRef.current;

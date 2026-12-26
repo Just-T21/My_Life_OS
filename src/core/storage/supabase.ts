@@ -13,6 +13,21 @@ import {
 } from '../types/domain';
 import { AppDataSnapshot, StorageAdapter } from './adapter';
 
+export interface CloudDeltaPayload {
+  habits: Habit[];
+  logs: HabitLog[];
+  library: HabitLibraryItem[];
+  settings?: UserSettings;
+  achievements: AchievementUnlock[];
+}
+
+export interface CloudRemoteIds {
+  habitIds: Set<string>;
+  logIds: Set<string>;
+  libraryIds: Set<string>;
+  achievementIds: Set<string>;
+}
+
 /**
  * Cloud storage adapter powered by Supabase (PostgreSQL + Auth + RLS).
  * Activated automatically when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured
@@ -36,6 +51,84 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       throw new Error('يرجى تسجيل الدخول للمزامنة السحابية');
     }
     return data.user.id;
+  }
+
+  async getCurrentUserId(): Promise<string> {
+    return this.requireUserId();
+  }
+
+  async loadDelta(sinceIso: string): Promise<CloudDeltaPayload> {
+    const userId = await this.requireUserId();
+    const parsed = Date.parse(sinceIso);
+    // 5-second skew buffer prevents missing concurrent writes near the sync boundary
+    const bufferedSince = Number.isFinite(parsed)
+      ? new Date(Math.max(0, parsed - 5000)).toISOString()
+      : sinceIso;
+
+    const [habitsRes, logsRes, libRes, settingsRes, achRes] = await Promise.all([
+      this.client
+        .from('habits')
+        .select('payload')
+        .eq('user_id', userId)
+        .gt('updated_at', bufferedSince),
+      this.client
+        .from('habit_logs')
+        .select('payload')
+        .eq('user_id', userId)
+        .gt('updated_at', bufferedSince),
+      this.client
+        .from('habit_library')
+        .select('payload')
+        .eq('user_id', userId)
+        .gt('updated_at', bufferedSince),
+      this.client
+        .from('user_settings')
+        .select('payload')
+        .eq('user_id', userId)
+        .gt('updated_at', bufferedSince)
+        .maybeSingle(),
+      this.client
+        .from('achievements')
+        .select('payload')
+        .eq('user_id', userId)
+        .gt('unlocked_at', bufferedSince),
+    ]);
+
+    if (habitsRes.error) throw habitsRes.error;
+    if (logsRes.error) throw logsRes.error;
+    if (libRes.error) throw libRes.error;
+    if (settingsRes.error) throw settingsRes.error;
+    if (achRes.error) throw achRes.error;
+
+    return {
+      habits: (habitsRes.data ?? []).map((r) => r.payload as Habit),
+      logs: (logsRes.data ?? []).map((r) => r.payload as HabitLog),
+      library: (libRes.data ?? []).map((r) => r.payload as HabitLibraryItem),
+      settings: (settingsRes.data?.payload as UserSettings | undefined) ?? undefined,
+      achievements: (achRes.data ?? []).map((r) => r.payload as AchievementUnlock),
+    };
+  }
+
+  async fetchRemoteIds(): Promise<CloudRemoteIds> {
+    const userId = await this.requireUserId();
+    const [habitsRes, logsRes, libRes, achRes] = await Promise.all([
+      this.client.from('habits').select('id').eq('user_id', userId),
+      this.client.from('habit_logs').select('id').eq('user_id', userId),
+      this.client.from('habit_library').select('id').eq('user_id', userId),
+      this.client.from('achievements').select('id').eq('user_id', userId),
+    ]);
+
+    if (habitsRes.error) throw habitsRes.error;
+    if (logsRes.error) throw logsRes.error;
+    if (libRes.error) throw libRes.error;
+    if (achRes.error) throw achRes.error;
+
+    return {
+      habitIds: new Set((habitsRes.data ?? []).map((r) => r.id as string)),
+      logIds: new Set((logsRes.data ?? []).map((r) => r.id as string)),
+      libraryIds: new Set((libRes.data ?? []).map((r) => r.id as string)),
+      achievementIds: new Set((achRes.data ?? []).map((r) => r.id as string)),
+    };
   }
 
   async loadAll(): Promise<AppDataSnapshot> {

@@ -770,3 +770,144 @@ describe('Prayer Qada Tracker & Recent Unlogged Finder', () => {
     ]);
   });
 });
+
+describe('Offline-First Incremental Delta Sync', () => {
+  it('pulls full snapshot once, uses incremental loadDelta afterwards, reconciles deletions, and resets on user switch', async () => {
+    const habit1 = makeHabit({ id: 'h1', title: 'صلاة الفجر', prayerKey: 'fajr' });
+    const log1 = makeLog({
+      habitId: 'h1',
+      date: '2026-12-20',
+      status: 'completed',
+      updatedAt: '2026-12-20T05:30:00.000Z',
+    });
+
+    const localHabits = new Map<string, Habit>();
+    const localLogs = new Map<string, HabitLog>();
+    let syncState: { userId: string; lastSyncAt: string; lastReconcileAt?: string } | null = null;
+
+    let currentUserId = 'user_a';
+    const cloudHabits = new Map<string, Habit>([[habit1.id, habit1]]);
+    const cloudLogs = new Map<string, HabitLog>([[log1.id, log1]]);
+
+    let fullLoadCalls = 0;
+    let deltaLoadCalls = 0;
+    let fetchIdsCalls = 0;
+
+    const buildLocalSnap = () => ({
+      habits: [...localHabits.values()],
+      logs: [...localLogs.values()],
+      library: [],
+      settings: {} as never,
+      achievements: [],
+    });
+
+    const fakeLocal = {
+      mode: 'local' as const,
+      getOutbox: async () => [],
+      getSyncState: async () => syncState,
+      setSyncState: async (next: typeof syncState) => {
+        syncState = next;
+      },
+      cacheSnapshot: async (snap: ReturnType<typeof buildLocalSnap>) => {
+        localHabits.clear();
+        localLogs.clear();
+        for (const h of snap.habits) localHabits.set(h.id, h);
+        for (const l of snap.logs) localLogs.set(l.id, l);
+      },
+      applyDelta: async (input: {
+        habits?: Habit[];
+        logs?: HabitLog[];
+        validRemoteIds?: {
+          habitIds: Set<string>;
+          logIds: Set<string>;
+          libraryIds: Set<string>;
+          achievementIds: Set<string>;
+        };
+      }) => {
+        for (const h of input.habits ?? []) localHabits.set(h.id, h);
+        for (const l of input.logs ?? []) localLogs.set(l.id, l);
+        if (input.validRemoteIds) {
+          for (const k of [...localHabits.keys()]) {
+            if (!input.validRemoteIds.habitIds.has(k)) localHabits.delete(k);
+          }
+          for (const k of [...localLogs.keys()]) {
+            if (!input.validRemoteIds.logIds.has(k)) localLogs.delete(k);
+          }
+        }
+        return buildLocalSnap();
+      },
+      loadAll: async () => buildLocalSnap(),
+    };
+
+    const fakeCloud = {
+      mode: 'supabase' as const,
+      getCurrentUserId: async () => currentUserId,
+      loadAll: async () => {
+        fullLoadCalls += 1;
+        return {
+          habits: [...cloudHabits.values()],
+          logs: [...cloudLogs.values()],
+          library: [],
+          settings: {} as never,
+          achievements: [],
+        };
+      },
+      loadDelta: async (sinceIso: string) => {
+        deltaLoadCalls += 1;
+        const cutoff = new Date(Date.parse(sinceIso) - 5000).toISOString();
+        return {
+          habits: [...cloudHabits.values()].filter((h) => h.updatedAt > cutoff),
+          logs: [...cloudLogs.values()].filter((l) => l.updatedAt > cutoff),
+          library: [],
+          achievements: [],
+        };
+      },
+      fetchRemoteIds: async () => {
+        fetchIdsCalls += 1;
+        return {
+          habitIds: new Set(cloudHabits.keys()),
+          logIds: new Set(cloudLogs.keys()),
+          libraryIds: new Set<string>(),
+          achievementIds: new Set<string>(),
+        };
+      },
+    };
+
+    const adapter = new OfflineFirstCloudAdapter(fakeLocal as never, fakeCloud as never);
+
+    // 1. Initial boot -> full load
+    const snap1 = await adapter.loadAll();
+    expect(fullLoadCalls).toBe(1);
+    expect(deltaLoadCalls).toBe(0);
+    expect(fetchIdsCalls).toBe(0);
+    expect(snap1.logs).toHaveLength(1);
+
+    // 2. Remote device adds a second log -> incremental loadDelta pulls only the new row
+    const log2 = makeLog({
+      habitId: 'h1',
+      date: '2026-12-26',
+      status: 'completed',
+      updatedAt: new Date(Date.now() + 1000).toISOString(),
+    });
+    cloudLogs.set(log2.id, log2);
+
+    const snap2 = await adapter.loadAll();
+    expect(fullLoadCalls).toBe(1);
+    expect(deltaLoadCalls).toBe(1);
+    expect(fetchIdsCalls).toBe(0);
+    expect(snap2.logs.map((l) => l.date).sort()).toEqual(['2026-12-20', '2026-12-26']);
+
+    // 3. Remote device deletes log1 -> reconcileIds cleans it without full loadAll
+    cloudLogs.delete(log1.id);
+    const snap3 = await adapter.loadAll({ reconcileIds: true });
+    expect(fullLoadCalls).toBe(1);
+    expect(deltaLoadCalls).toBe(2);
+    expect(fetchIdsCalls).toBe(1);
+    expect(snap3.logs.map((l) => l.date)).toEqual(['2026-12-26']);
+
+    // 4. Switching user automatically resets sync cursor and does a full load
+    currentUserId = 'user_b';
+    await adapter.loadAll();
+    expect(fullLoadCalls).toBe(2);
+  });
+});

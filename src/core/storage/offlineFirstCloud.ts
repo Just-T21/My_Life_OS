@@ -35,21 +35,35 @@ function isNetworkOrOfflineError(err: unknown): boolean {
   );
 }
 
+const FULL_SYNC_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_RECONCILE_INTERVAL_MS = 30 * 60 * 1000;
+
+export interface CloudSyncOptions {
+  forceFull?: boolean;
+  reconcileIds?: boolean;
+  reconcileMaxAgeMs?: number;
+}
+
 /**
  * Offline-First Cloud Storage Adapter:
  * - Reads/writes locally to IndexedDB immediately (works 100% offline with zero latency).
  * - Mirrors mutations to Supabase when online; queues them in IndexedDB outbox when offline.
- * - Flushes pending outbox mutations in FIFO order before pulling cloud snapshots.
+ * - Uses incremental delta sync (`updated_at > lastSync`) to minimize cloud egress after initial load.
  */
 export class OfflineFirstCloudAdapter implements StorageAdapter {
   readonly mode = 'supabase' as const;
   private flushing = false;
+  private lastCloudWriteAt = 0;
 
   constructor(
     private local: IndexedDbStorageAdapter,
     private cloud: SupabaseStorageAdapter,
     private onPendingCountChange?: (count: number) => void
   ) {}
+
+  getLastCloudWriteAt(): number {
+    return this.lastCloudWriteAt;
+  }
 
   async getPendingCount(): Promise<number> {
     const items = await this.local.getOutbox();
@@ -134,7 +148,9 @@ export class OfflineFirstCloudAdapter implements StorageAdapter {
 
     try {
       await this.flushOutbox();
+      this.lastCloudWriteAt = Date.now();
       await cloudOp();
+      this.lastCloudWriteAt = Date.now();
       await this.notifyPendingCount();
     } catch (err) {
       if (isNetworkOrOfflineError(err)) {
@@ -146,7 +162,7 @@ export class OfflineFirstCloudAdapter implements StorageAdapter {
     }
   }
 
-  async loadAll(): Promise<AppDataSnapshot> {
+  async loadAll(options?: CloudSyncOptions): Promise<AppDataSnapshot> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       await this.notifyPendingCount();
       return this.local.loadAll();
@@ -154,14 +170,76 @@ export class OfflineFirstCloudAdapter implements StorageAdapter {
 
     try {
       await this.flushOutbox();
-      const cloudSnapshot = await this.cloud.loadAll();
-      // Only overwrite local cache when outbox is completely drained
       const remaining = await this.getPendingCount();
-      if (remaining === 0) {
-        await this.local.cacheSnapshot(cloudSnapshot);
-      }
       this.onPendingCountChange?.(remaining);
-      return cloudSnapshot;
+
+      if (remaining > 0) {
+        return this.local.loadAll();
+      }
+
+      const userId = await this.cloud.getCurrentUserId();
+      const syncState = await this.local.getSyncState();
+      const nowMs = Date.now();
+      const lastSyncMs = syncState?.lastSyncAt ? Date.parse(syncState.lastSyncAt) : NaN;
+
+      const needsFullSync =
+        Boolean(options?.forceFull) ||
+        !syncState ||
+        syncState.userId !== userId ||
+        !Number.isFinite(lastSyncMs) ||
+        nowMs - lastSyncMs > FULL_SYNC_MAX_AGE_MS;
+
+      if (needsFullSync) {
+        const syncStartedAt = new Date().toISOString();
+        const cloudSnapshot = await this.cloud.loadAll();
+        await this.local.cacheSnapshot(cloudSnapshot);
+        await this.local.setSyncState({
+          userId,
+          lastSyncAt: syncStartedAt,
+          lastReconcileAt: syncStartedAt,
+        });
+        return cloudSnapshot;
+      }
+
+      const syncStartedAt = new Date().toISOString();
+      const reconcileMaxAge = options?.reconcileMaxAgeMs ?? DEFAULT_RECONCILE_INTERVAL_MS;
+      const lastReconcileMs = syncState.lastReconcileAt
+        ? Date.parse(syncState.lastReconcileAt)
+        : NaN;
+      const shouldReconcile =
+        Boolean(options?.reconcileIds) ||
+        !Number.isFinite(lastReconcileMs) ||
+        nowMs - lastReconcileMs > reconcileMaxAge;
+
+      const delta = await this.cloud.loadDelta(syncState.lastSyncAt);
+      const remoteIds = shouldReconcile ? await this.cloud.fetchRemoteIds() : undefined;
+
+      const hasChanges =
+        delta.habits.length > 0 ||
+        delta.logs.length > 0 ||
+        delta.library.length > 0 ||
+        Boolean(delta.settings) ||
+        delta.achievements.length > 0 ||
+        Boolean(remoteIds);
+
+      const snapshot = hasChanges
+        ? await this.local.applyDelta({
+            habits: delta.habits,
+            logs: delta.logs,
+            library: delta.library,
+            settings: delta.settings,
+            achievements: delta.achievements,
+            validRemoteIds: remoteIds,
+          })
+        : await this.local.loadAll();
+
+      await this.local.setSyncState({
+        userId,
+        lastSyncAt: syncStartedAt,
+        lastReconcileAt: shouldReconcile ? syncStartedAt : syncState.lastReconcileAt,
+      });
+
+      return snapshot;
     } catch (err) {
       if (isNetworkOrOfflineError(err)) {
         await this.notifyPendingCount();
@@ -263,6 +341,9 @@ export class OfflineFirstCloudAdapter implements StorageAdapter {
       throw new Error('استيراد النسخة السحابية يتطلب اتصالاً بالإنترنت');
     }
     const cloudSnap = await this.cloud.importBackup(payload);
+    const userId = await this.cloud.getCurrentUserId();
+    const nowIso = new Date().toISOString();
+    await this.local.setSyncState({ userId, lastSyncAt: nowIso, lastReconcileAt: nowIso });
     await this.notifyPendingCount();
     return cloudSnap;
   }
@@ -271,6 +352,9 @@ export class OfflineFirstCloudAdapter implements StorageAdapter {
     await this.local.clearOutbox();
     await this.local.clearAll();
     const cloudSnap = await this.cloud.clearAll();
+    const userId = await this.cloud.getCurrentUserId();
+    const nowIso = new Date().toISOString();
+    await this.local.setSyncState({ userId, lastSyncAt: nowIso, lastReconcileAt: nowIso });
     await this.notifyPendingCount();
     return cloudSnap;
   }
